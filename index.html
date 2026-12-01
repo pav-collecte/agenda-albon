@@ -148,6 +148,11 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .msg.err { color: var(--alert); } .msg.bon { color: var(--ok); }
 .detail p { margin: 4px 0; }
 .detail .k { color: var(--muted); font-size: .85rem; }
+.ligne .c small.par { color: var(--muted); font-size: .74rem; opacity: .8; }
+.par-detail { color: var(--muted); font-size: .76rem; opacity: .85; margin: 10px 0 0; }
+.ajout-agenda { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--soft); font-size: .88rem; line-height: 1.7; }
+.ajout-agenda a { color: var(--brand); font-weight: 600; text-decoration: none; white-space: nowrap; }
+@media (prefers-color-scheme: dark) { .ajout-agenda a { color: #8FD3A8; } }
 .palette { display: flex; gap: 6px; flex-wrap: wrap; }
 .palette button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; }
 .palette button.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface) inset; }

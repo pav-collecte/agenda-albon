@@ -202,7 +202,7 @@
   const etq = id => DATA.etiquettes.find(t => t.id === id);
   const idsEtq = e => String(e.etiquettes || "").split(",").map(x => x.trim()).filter(Boolean);
   const couleur = e => { const t = idsEtq(e).map(etq).find(Boolean); return t ? t.couleur : "var(--brand)"; };
-  const nomUtil = id => { const u = DATA.utilisateurs.find(x => x.id === id); return u ? u.nom : id; };
+  const nomUtil = id => { if (id === "admin") return "Administrateur"; const u = DATA.utilisateurs.find(x => x.id === id); return u ? u.nom : id; };
   function visibles(du, au) {
     const l = [];
     DATA.evenements.forEach(e => {
@@ -237,6 +237,7 @@
     return `<button type="button" class="ligne" data-occ="${esc(o.cle)}" style="--c:${esc(couleur(e))}">`
       + `<span class="h">${esc(libHoraire(o, jour))}</span><span class="c"><b>${esc(e.titre)}${e.repetition && e.repetition !== "aucune" ? " ↻" : ""}</b>`
       + (e.lieu ? `<small>📍 ${esc(e.lieu)}</small>` : "")
+      + (e.auteur ? `<small class="par">par ${esc(nomUtil(e.auteur))}</small>` : "")
       + (tags.length ? `<span class="tags">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</span>` : "")
       + `</span></button>`;
   }
@@ -268,7 +269,7 @@
         const d = ajJ(a, i), j = iso(d), l = pj.get(j) || [], hors = d.getMonth() !== REF.getMonth();
         if (i === 35 && hors) break; // 6e ligne entièrement hors du mois : inutile
         h += `<div class="j${hors ? " hors" : ""}${j === AUJ() ? " auj" : ""}" data-jourmois="${j}"><span class="n">${d.getDate()}</span>`
-          + l.slice(0, 3).map(o => `<button type="button" class="ev" data-occ="${esc(o.cle)}" style="--c:${esc(couleur(o.e))}" title="${esc(o.e.titre)}">${o.e.journee === "oui" || iso(o.debut) !== j ? "" : `<b>${heure(o.debut)}</b>`}${esc(o.e.titre)}</button>`).join("")
+          + l.slice(0, 3).map(o => `<button type="button" class="ev" data-occ="${esc(o.cle)}" style="--c:${esc(couleur(o.e))}" title="${esc(o.e.titre + (o.e.auteur ? " — par " + nomUtil(o.e.auteur) : ""))}">${o.e.journee === "oui" || iso(o.debut) !== j ? "" : `<b>${heure(o.debut)}</b>`}${esc(o.e.titre)}</button>`).join("")
           + (l.length > 3 ? `<span class="plus">+${l.length - 3}</span>` : "") + `</div>`;
       }
       v.innerHTML = `<div class="mois">${h}</div>` + prochains();
@@ -324,11 +325,17 @@
       + (DATA.groupes.length > 1 && grp.length ? `<p><span class="k">Visible par :</span> ${esc(grp.join(", "))}</p>` : "")
       + (tags.length ? `<div class="choix" style="margin:8px 0">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</div>` : "")
       + (e.description ? `<p style="white-space:pre-wrap;margin-top:10px">${esc(e.description)}</p>` : "")
-      + `<p class="k" style="margin-top:12px">Créé par ${esc(nomUtil(e.auteur) || "—")}${e.modifie_par && e.modifie_par !== e.auteur ? " · modifié par " + esc(nomUtil(e.modifie_par)) : ""}</p>`
+      + `<div class="ajout-agenda"><span class="k">Ajouter à mon agenda :</span> <a href="${esc(lienGoogle(e, o))}" target="_blank" rel="noopener">Google</a>`
+      + ` · <a href="${esc(lienOutlook(e, o, "live"))}" target="_blank" rel="noopener">Outlook.com</a>`
+      + ` · <a href="${esc(lienOutlook(e, o, "office"))}" target="_blank" rel="noopener">Outlook pro (Microsoft 365)</a>`
+      + ` · <a href="#" data-a="ics1">iPhone, Mac, autre (.ics)</a>`
+      + (serie ? `<br><span class="k" style="font-size:.78rem">Google et le fichier .ics ajoutent toute la série ; Outlook ajoute seulement cette date.</span>` : "") + `</div>`
+      + `<p class="par-detail">Créé par ${esc(nomUtil(e.auteur) || "—")}${e.cree_le ? " le " + esc(fr(new Date(e.cree_le), { day: "numeric", month: "long", year: "numeric" })) : ""}${e.modifie_par && (e.modifie_par !== e.auteur || (e.modifie_le && e.modifie_le !== e.cree_le)) ? " · modifié par " + esc(nomUtil(e.modifie_par)) + (e.modifie_le ? " le " + esc(fr(new Date(e.modifie_le), { day: "numeric", month: "long" })) : "") : ""}</p>`
       + `<div class="msg" aria-live="polite"></div>`
       + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button><button type="button" class="btn dang" data-a="suppr">Supprimer</button><button type="button" class="btn prim" data-a="modif">${serie ? "Modifier la série" : "Modifier"}</button></div></div>`);
     const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
     box.querySelector('[data-a="fermer"]').onclick = f.fermer;
+    box.querySelector('[data-a="ics1"]').onclick = ev => { ev.preventDefault(); fichierIcs([e], String(e.titre || "evenement")); };
     box.querySelector('[data-a="modif"]').onclick = () => { f.fermer(); formulaire(e); };
     box.querySelector('[data-a="suppr"]').onclick = () => {
       const act = box.querySelector(".actions");
@@ -643,11 +650,36 @@
     l.push("END:VCALENDAR");
     return l.map(plie).join("\r\n") + "\r\n";
   }
-  function telechargerIcs() {
-    const b = new Blob([icsTexte(DATA.evenements)], { type: "text/calendar;charset=utf-8" });
+  function fichierIcs(evs, nom) {
+    const b = new Blob([icsTexte(evs)], { type: "text/calendar;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(b);
-    a.download = "agenda-" + String((CONF.commune && CONF.commune.nom) || "mairie").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-") + ".ics";
+    a.download = String(nom).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) + ".ics";
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function telechargerIcs() { fichierIcs(DATA.evenements, "agenda-" + ((CONF.commune && CONF.commune.nom) || "mairie")); }
+  /* Un événement dans l'agenda personnel de chacun : liens « ajouter » de Google Agenda et d'Outlook (rien à installer). */
+  function lienGoogle(e, o) {
+    const serie = e.repetition && e.repetition !== "aucune", jour = e.journee === "oui";
+    const d0 = serie ? e.debut : (jour ? iso(o.debut) : e.debut), d1 = serie ? (e.fin || e.debut) : (jour ? iso(o.fin) : (e.fin || e.debut));
+    const dt = s => s.replace(/[-:]/g, "") + (s.length > 10 ? "00" : "");
+    const dates = jour ? dt(d0.slice(0, 10)) + "/" + dt(iso(ajJ(versDate(d1.slice(0, 10)), 1))) : dt(d0.slice(0, 16)) + "/" + dt(d1.slice(0, 16));
+    const p = new URLSearchParams({ action: "TEMPLATE", text: e.titre || "", dates, ctz: "Europe/Paris" });
+    if (e.lieu) p.set("location", e.lieu);
+    if (e.description) p.set("details", e.description);
+    if (serie) {
+      const ics = icsTexte([e]).split("\r\n"), r = ics.find(x => x.startsWith("RRULE:"));
+      if (r) p.set("recur", r);
+    }
+    return "https://calendar.google.com/calendar/render?" + p.toString();
+  }
+  function lienOutlook(e, o, type) {
+    const jour = e.journee === "oui", h = d => iso(d) + "T" + heure(d) + ":00";
+    const p = new URLSearchParams({ path: "/calendar/action/compose", rru: "addevent", subject: e.titre || "",
+      startdt: jour ? iso(o.debut) : h(o.debut), enddt: jour ? iso(ajJ(o.fin, 1)) : h(o.fin) });
+    if (jour) p.set("allday", "true");
+    if (e.lieu) p.set("location", e.lieu);
+    if (e.description) p.set("body", e.description);
+    return "https://outlook." + (type === "office" ? "office.com" : "live.com") + "/calendar/0/deeplink/compose?" + p.toString();
   }
   window.PAV_AGENDA_ICS = icsTexte; // pour les tests
 
