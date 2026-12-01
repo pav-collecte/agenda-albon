@@ -623,7 +623,13 @@
     if (o) { ev.stopPropagation(); const x = trouverOcc(o.dataset.occ); if (x) detail(x); return; }
     if (ev.target.closest("[data-vueliste]")) { VUE = "liste"; charger(false); return; }
     const a = ev.target.closest("[data-ajout]"); if (a) { formulaire(null, a.dataset.ajout); return; }
-    const j = ev.target.closest("[data-jourmois]"); if (j) { REF = versDate(j.dataset.jourmois); REF.setHours(12); VUE = "jour"; charger(false); }
+    /* Vue mois : le numéro du jour ou « +N » ouvrent la vue Jour (toute la case sur téléphone) ;
+       ailleurs dans la case, nouvel événement ce jour-là, et on reste sur le mois. */
+    const j = ev.target.closest("[data-jourmois]");
+    if (j) {
+      if (ev.target.closest(".n, .plus") || matchMedia("(max-width: 640px)").matches) { REF = versDate(j.dataset.jourmois); REF.setHours(12); VUE = "jour"; charger(false); }
+      else formulaire(null, j.dataset.jourmois);
+    }
   });
   $("code-ok").onclick = () => entrer($("code-in").value);
   $("code-in").addEventListener("keydown", e => { if (e.key === "Enter") entrer($("code-in").value); });
@@ -652,5 +658,32 @@
     if (!VUES.includes(VUE)) VUE = "mois";
     const c = lire("pav-agenda-code");
     if (c) entrer(c); else ecranCode();
+    surveillerVersion();
   })();
+
+  /* ── Nouvelle version (version.json, écrit à chaque diffusion) : bandeau « Mettre à jour », comme la collecte.
+     Vérifié chaque minute et au retour sur l'appli. */
+  function surveillerVersion() {
+    let vue = null, affiche = false;
+    const lireV = () => fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => j && j.version ? String(j.version) : null).catch(() => null);
+    const verifier = async () => {
+      if (affiche || document.hidden) return;
+      const v = await lireV(); if (!v) return;
+      if (vue === null) { vue = v; return; }
+      if (v === vue) return;
+      affiche = true;
+      const b = document.createElement("div"); b.className = "maj"; b.setAttribute("role", "alert");
+      b.innerHTML = `🆕 Nouvelle version de l'agenda disponible.<button type="button">Mettre à jour maintenant</button>`;
+      b.querySelector("button").onclick = async () => {
+        b.querySelector("button").disabled = true;
+        await Promise.all(["index.html", "agenda.js", "mock.js", "manifest.webmanifest"].map(f => fetch(f, { cache: "reload" }).catch(() => null)));
+        location.replace(location.pathname + "?maj=" + Date.now() + location.hash);
+      };
+      document.body.appendChild(b);
+    };
+    verifier();
+    setInterval(verifier, 60 * 1000);
+    document.addEventListener("visibilitychange", verifier);
+    addEventListener("focus", verifier);
+  }
 })();
