@@ -134,6 +134,20 @@
       history.replaceState(null, "", u.pathname + u.search + (reste ? "#" + reste : ""));
     } catch {}
   }
+  /* iPhone : l'agenda posé sur l'écran d'accueil a son propre stockage et ne retrouve pas le code
+     lu dans Safari. Safari reprend l'adresse affichée quand il n'y a pas de manifeste : on remet
+     « #code=… » dans l'adresse et on retire le manifeste, pour que l'icône ouvre l'agenda connecté. */
+  function iosEcranAccueil() {
+    try {
+      const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      if (!ios || navigator.standalone === true || !CODE) return;
+      const m = document.querySelector('link[rel="manifest"]'); if (m) m.remove();
+      const u = new URL(location.href), h = new URLSearchParams(u.hash.replace(/^#/, ""));
+      if (h.get("code") === CODE) return;
+      h.set("code", CODE);
+      history.replaceState(null, "", u.pathname + u.search + "#" + h.toString());
+    } catch {}
+  }
   function ecranCode(texte) {
     $("ecran-agenda").hidden = true; $("ecran-code").hidden = false; $("b-auj").hidden = true;
     if (texte) $("code-texte").textContent = texte;
@@ -147,6 +161,7 @@
       const j = await api("session");
       SESSION = { id: j.id, nom: j.nom || "", groupes: j.groupes || [], admin: !!j.admin };
       ecrire("pav-agenda-code", CODE);
+      iosEcranAccueil();
       $("code-msg").textContent = "";
       $("ecran-code").hidden = true; $("ecran-agenda").hidden = false; $("b-auj").hidden = false;
       $("t-qui").textContent = SESSION.nom ? "Connecté : " + SESSION.nom : "";
