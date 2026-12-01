@@ -92,6 +92,7 @@
       case "supprimer": {
         const e = D.evenements.find(x => x.id === corps.id);
         if (!e) return { ok: false, motif: "Événement introuvable." };
+        if (moi.agenda !== "admin" && e.auteur !== moi.id) return { ok: false, motif: "Seul le créateur de l'événement ou un administrateur de l'agenda peut le supprimer." };
         if (corps.date) e.exceptions = [e.exceptions, corps.date].filter(Boolean).join(",");
         else e.supprime = "oui";
         e.modifie_par = moi.id; e.modifie_le = new Date().toISOString();

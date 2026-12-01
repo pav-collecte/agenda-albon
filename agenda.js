@@ -309,6 +309,8 @@
   }
   const LIB_REP = Object.fromEntries(REPET);
 
+  /* Supprimer : le créateur de l'événement, un administrateur de l'agenda ou le code administrateur commun (le serveur vérifie aussi). */
+  const peutSupprimer = e => !!(SESSION && (SESSION.admin || e.auteur === SESSION.id));
   function detail(o) {
     const e = o.e, tags = idsEtq(e).map(etq).filter(Boolean);
     const quand = e.journee === "oui"
@@ -325,20 +327,20 @@
       + (DATA.groupes.length > 1 && grp.length ? `<p><span class="k">Visible par :</span> ${esc(grp.join(", "))}</p>` : "")
       + (tags.length ? `<div class="choix" style="margin:8px 0">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</div>` : "")
       + (e.description ? `<p style="white-space:pre-wrap;margin-top:10px">${esc(e.description)}</p>` : "")
-      + `<div class="ajout-agenda"><span class="k">Ajouter à mon agenda</span><div class="aj-b">`
+      + `<details class="ajout-agenda"><summary>📅 Ajouter à mon agenda personnel</summary><div class="aj-b">`
       + `<a class="btn" href="${esc(lienGoogle(e, o))}" target="_blank" rel="noopener"><b class="g">G</b> Google Agenda</a>`
       + `<a class="btn" href="${esc(lienOutlook(e, o, "live"))}" target="_blank" rel="noopener"><b class="o">O</b> Outlook.com</a>`
       + `<a class="btn" href="${esc(lienOutlook(e, o, "office"))}" target="_blank" rel="noopener"><b class="o">O</b> Outlook Microsoft 365</a>`
       + `<a class="btn" href="#" data-a="ics1"><b class="i">📅</b> iPhone, Mac, autre (.ics)</a></div>`
-      + (serie ? `<span class="k" style="font-size:.8rem">Google et le fichier .ics ajoutent toute la série ; Outlook ajoute seulement cette date.</span>` : "") + `</div>`
+      + (serie ? `<span class="k" style="font-size:.78rem">Google et le fichier .ics ajoutent toute la série ; Outlook ajoute seulement cette date.</span>` : "") + `</details>`
       + `<p class="par-detail">Créé par ${esc(nomUtil(e.auteur) || "—")}${e.cree_le ? " le " + esc(fr(new Date(e.cree_le), { day: "numeric", month: "long", year: "numeric" })) : ""}${e.modifie_par && (e.modifie_par !== e.auteur || (e.modifie_le && e.modifie_le !== e.cree_le)) ? " · modifié par " + esc(nomUtil(e.modifie_par)) + (e.modifie_le ? " le " + esc(fr(new Date(e.modifie_le), { day: "numeric", month: "long" })) : "") : ""}</p>`
       + `<div class="msg" aria-live="polite"></div>`
-      + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button><button type="button" class="btn dang" data-a="suppr">Supprimer</button><button type="button" class="btn prim" data-a="modif">${serie ? "Modifier la série" : "Modifier"}</button></div></div>`);
+      + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button>${peutSupprimer(e) ? `<button type="button" class="btn dang" data-a="suppr">Supprimer</button>` : ""}<button type="button" class="btn prim" data-a="modif">${serie ? "Modifier la série" : "Modifier"}</button></div></div>`);
     const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
     box.querySelector('[data-a="fermer"]').onclick = f.fermer;
     box.querySelector('[data-a="ics1"]').onclick = ev => { ev.preventDefault(); fichierIcs([e], String(e.titre || "evenement")); };
     box.querySelector('[data-a="modif"]').onclick = () => { f.fermer(); formulaire(e); };
-    box.querySelector('[data-a="suppr"]').onclick = () => {
+    if (box.querySelector('[data-a="suppr"]')) box.querySelector('[data-a="suppr"]').onclick = () => {
       const act = box.querySelector(".actions");
       act.innerHTML = serie
         ? `<button type="button" class="btn" data-s="non">Annuler</button><button type="button" class="btn dang" data-s="une">Seulement le ${esc(fr(o.debut, { day: "numeric", month: "long" }))}</button><button type="button" class="btn dang" data-s="tout">Toute la série</button>`
