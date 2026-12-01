@@ -485,9 +485,19 @@
       + `<button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<button type="button" class="btn" data-m="installer">Installer l'agenda sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
-      + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`);
+      + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
+      + `<p class="par-detail" style="text-align:center">Version ${esc(VERSION || "—")} · <a href="#" data-m="verif" style="color:inherit">vérifier les mises à jour</a></p>`);
     const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
     box.querySelector('[data-m="fermer"]').onclick = f.fermer;
+    box.querySelector('[data-m="verif"]').onclick = async ev => {
+      ev.preventDefault(); dire("Vérification…");
+      const v = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => j && j.version).catch(() => null);
+      if (!v) return dire("Vérification impossible pour le moment.", "err");
+      if (v === VERSION) return dire("L'agenda est à jour.", "bon");
+      dire("Nouvelle version : mise à jour…");
+      await Promise.all(["index.html", "agenda.js", "mock.js"].map(x => fetch(x, { cache: "reload" }).catch(() => null)));
+      location.replace(location.pathname + "?maj=" + Date.now() + location.hash);
+    };
     box.querySelector('[data-m="etq"]').onclick = () => { f.fermer(); etiquettes(); };
     box.querySelector('[data-m="salles"]').onclick = () => { f.fermer(); sallesCommune(); };
     box.querySelector('[data-m="ics"]').onclick = () => { telechargerIcs(); };
@@ -794,13 +804,14 @@
 
   /* ── Nouvelle version (version.json, écrit à chaque diffusion) : bandeau « Mettre à jour », comme la collecte.
      Vérifié chaque minute et au retour sur l'appli. */
+  let VERSION = "";
   function surveillerVersion() {
     let vue = null, affiche = false;
     const lireV = () => fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => j && j.version ? String(j.version) : null).catch(() => null);
     const verifier = async () => {
       if (affiche || document.hidden) return;
       const v = await lireV(); if (!v) return;
-      if (vue === null) { vue = v; return; }
+      if (vue === null) { vue = v; VERSION = v; return; }
       if (v === vue) return;
       affiche = true;
       const b = document.createElement("div"); b.className = "maj"; b.setAttribute("role", "alert");
