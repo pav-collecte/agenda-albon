@@ -401,7 +401,7 @@
         + `</div>`
         + (DATA.groupes.length > 1 ? `<div class="champ"><span>Visible par</span><div class="choix">${DATA.groupes.map(g => `<button type="button" class="chip${st.grp.has(g.id) ? " on" : ""}" data-grp="${esc(g.id)}" aria-pressed="${st.grp.has(g.id)}">${esc(g.nom)}</button>`).join("")}</div></div>` : "")
         + (DATA.utilisateurs.length ? `<div class="champ"><span>Participants</span><div class="choix">${DATA.utilisateurs.map(u => `<button type="button" class="chip${st.part.has(u.id) ? " on" : ""}" data-part="${esc(u.id)}" aria-pressed="${st.part.has(u.id)}">${esc(u.nom)}${u.fonction ? " · " + esc(u.fonction) : ""}</button>`).join("")}</div></div>` : "")
-        + `<div class="deux"><label class="champ"><span>Répétition</span><select id="f-rep">${REPET.map(r => `<option value="${r[0]}"${st.rep === r[0] ? " selected" : ""}>${esc(libRepet(r[0], versDate(st.dd)))}</option>`).join("")}</select></label>`
+        + `<div class="deux rep"><label class="champ"><span>Répétition</span><select id="f-rep">${REPET.map(r => `<option value="${r[0]}"${st.rep === r[0] ? " selected" : ""}>${esc(libRepet(r[0], versDate(st.dd)))}</option>`).join("")}</select></label>`
         + (st.rep !== "aucune" ? `<label class="champ"><span>Jusqu'au (facultatif)</span><input type="date" id="f-repfin" value="${esc(st.repFin)}"></label>` : "<span></span>") + `</div>`
         + `<label class="champ"><span>Notes</span><textarea id="f-desc" maxlength="2000" placeholder="Ordre du jour, documents à apporter…">${esc(st.description)}</textarea></label>`
         + `<div class="msg" aria-live="polite"></div>`

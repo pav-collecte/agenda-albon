@@ -137,6 +137,8 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
   width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; background: var(--surface); font-size: 16px; }
 .fen textarea { min-height: 70px; resize: vertical; }
 .deux { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* Répétition : le libellé (« Chaque mois, le 1er jeudi ») est long ; sur téléphone, les deux champs l'un sous l'autre. */
+@media (max-width: 560px) { .deux.rep { grid-template-columns: 1fr; } }
 .case { display: flex; align-items: center; gap: 8px; font-size: .95rem; margin: 4px 0; }
 .case input { width: 18px; height: 18px; flex: none; }
 .choix { display: flex; flex-wrap: wrap; gap: 6px; }
