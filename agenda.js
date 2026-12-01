@@ -474,6 +474,7 @@
       + `<button type="button" class="btn" data-m="salles">${SESSION && SESSION.admin ? "Gérer les salles" : "Salles de la commune"}</button>`
       + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
       + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
+      + `<button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<button type="button" class="btn" data-m="installer">Installer l'agenda sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`);
@@ -482,6 +483,7 @@
     box.querySelector('[data-m="etq"]').onclick = () => { f.fermer(); etiquettes(); };
     box.querySelector('[data-m="salles"]').onclick = () => { f.fermer(); sallesCommune(); };
     box.querySelector('[data-m="ics"]').onclick = () => { telechargerIcs(); };
+    box.querySelector('[data-m="moncode"]').onclick = () => { f.fermer(); monCode(); };
     box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
     box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-agenda-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisis un code d'accès pour revenir."); };
     box.querySelector('[data-m="abo"]').onclick = async () => {
@@ -531,6 +533,38 @@
           DATA.evenements.forEach(e => { e.etiquettes = idsEtq(e).filter(i => i !== edit.id).join(","); });
           FILTRE.delete(edit.id); edit = null; dessiner("Étiquette supprimée.", "bon"); rendre();
         } catch (er) { dessiner(er.message, "err"); }
+      };
+    }
+    dessiner();
+  }
+
+  /* ── Mon code d'accès : le voir, en changer, et son QR personnel (pour ouvrir l'agenda sur un autre appareil),
+     comme dans la collecte. ── */
+  function monCode() {
+    const f = fenetre(""), box = f.querySelector(".fen");
+    const lien = location.origin + location.pathname + "#code=" + encodeURIComponent(CODE);
+    let voir = false;
+    function dessiner(msg, cl) {
+      box.innerHTML = `<h2>Mon code d'accès</h2><p class="sous">${esc(SESSION && SESSION.nom ? SESSION.nom + " — " : "")}le code remis par la mairie, le même que pour la collecte.</p>`
+        + `<div class="etq" style="justify-content:space-between"><b style="font:600 1.15rem var(--font-mono);letter-spacing:.06em">${esc(voir ? CODE : "••••••" + CODE.slice(-2))}</b>`
+        + `<button type="button" class="btn" data-c="voir">${voir ? "Masquer" : "Afficher"}</button></div>`
+        + `<div style="text-align:center;margin:12px 0 4px"><svg id="c-qr" role="img" aria-label="QR code personnel" style="width:200px;height:200px;background:#fff;border-radius:12px;padding:8px;border:1px solid var(--line)"></svg></div>`
+        + `<p class="sous" style="text-align:center">À scanner avec un autre téléphone (ou une tablette) : l'agenda s'y ouvre déjà connecté. Ce QR vaut accès : ne le montre qu'à toi-même.</p>`
+        + `<label class="champ"><span>Changer de code</span><input type="text" id="c-nouveau" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="nouveau code remis par la mairie"></label>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-c="copier">Copier mon lien</button><button type="button" class="btn prim" data-c="changer">Changer de code</button><button type="button" class="btn" data-c="fermer">Fermer</button></div>`;
+      import("./qr.js").then(m => { if (!m.dessiner(box.querySelector("#c-qr"), lien)) throw 0; })
+        .catch(() => { const s = box.querySelector("#c-qr"); if (s) s.replaceWith(Object.assign(document.createElement("p"), { className: "vide", textContent: "QR indisponible : utilise « Copier mon lien »." })); });
+      box.querySelector('[data-c="voir"]').onclick = () => { voir = !voir; dessiner(); };
+      box.querySelector('[data-c="fermer"]').onclick = f.fermer;
+      box.querySelector('[data-c="copier"]').onclick = async () => {
+        try { await navigator.clipboard.writeText(lien); dessiner("Lien copié : il contient ton code, garde-le pour toi.", "bon"); } catch { dessiner("Copie impossible : " + lien); }
+      };
+      box.querySelector('[data-c="changer"]').onclick = () => {
+        const n = box.querySelector("#c-nouveau").value.trim().toUpperCase();
+        if (!n) return dessiner("Saisis le nouveau code.", "err");
+        if (n === CODE) return dessiner("C'est déjà ton code.", "err");
+        f.fermer(); entrer(n);
       };
     }
     dessiner();
