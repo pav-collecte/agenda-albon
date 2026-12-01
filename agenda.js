@@ -325,11 +325,12 @@
       + (DATA.groupes.length > 1 && grp.length ? `<p><span class="k">Visible par :</span> ${esc(grp.join(", "))}</p>` : "")
       + (tags.length ? `<div class="choix" style="margin:8px 0">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</div>` : "")
       + (e.description ? `<p style="white-space:pre-wrap;margin-top:10px">${esc(e.description)}</p>` : "")
-      + `<div class="ajout-agenda"><span class="k">Ajouter à mon agenda :</span> <a href="${esc(lienGoogle(e, o))}" target="_blank" rel="noopener">Google</a>`
-      + ` · <a href="${esc(lienOutlook(e, o, "live"))}" target="_blank" rel="noopener">Outlook.com</a>`
-      + ` · <a href="${esc(lienOutlook(e, o, "office"))}" target="_blank" rel="noopener">Outlook pro (Microsoft 365)</a>`
-      + ` · <a href="#" data-a="ics1">iPhone, Mac, autre (.ics)</a>`
-      + (serie ? `<br><span class="k" style="font-size:.78rem">Google et le fichier .ics ajoutent toute la série ; Outlook ajoute seulement cette date.</span>` : "") + `</div>`
+      + `<div class="ajout-agenda"><span class="k">Ajouter à mon agenda</span><div class="aj-b">`
+      + `<a class="btn" href="${esc(lienGoogle(e, o))}" target="_blank" rel="noopener"><b class="g">G</b> Google Agenda</a>`
+      + `<a class="btn" href="${esc(lienOutlook(e, o, "live"))}" target="_blank" rel="noopener"><b class="o">O</b> Outlook.com</a>`
+      + `<a class="btn" href="${esc(lienOutlook(e, o, "office"))}" target="_blank" rel="noopener"><b class="o">O</b> Outlook Microsoft 365</a>`
+      + `<a class="btn" href="#" data-a="ics1"><b class="i">📅</b> iPhone, Mac, autre (.ics)</a></div>`
+      + (serie ? `<span class="k" style="font-size:.8rem">Google et le fichier .ics ajoutent toute la série ; Outlook ajoute seulement cette date.</span>` : "") + `</div>`
       + `<p class="par-detail">Créé par ${esc(nomUtil(e.auteur) || "—")}${e.cree_le ? " le " + esc(fr(new Date(e.cree_le), { day: "numeric", month: "long", year: "numeric" })) : ""}${e.modifie_par && (e.modifie_par !== e.auteur || (e.modifie_le && e.modifie_le !== e.cree_le)) ? " · modifié par " + esc(nomUtil(e.modifie_par)) + (e.modifie_le ? " le " + esc(fr(new Date(e.modifie_le), { day: "numeric", month: "long" })) : "") : ""}</p>`
       + `<div class="msg" aria-live="polite"></div>`
       + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button><button type="button" class="btn dang" data-a="suppr">Supprimer</button><button type="button" class="btn prim" data-a="modif">${serie ? "Modifier la série" : "Modifier"}</button></div></div>`);
