@@ -100,6 +100,7 @@
         const regle = ((window.PAV_AGENDA_CONF_LU || {}).agenda || {}).etiquettes_creation;
         if (regle === "admin" && moi.agenda !== "admin") return { ok: false, motif: "Seuls les administrateurs de l'agenda créent et modifient les étiquettes." };
         if (corps.supprimer) {
+          if (moi.agenda !== "admin") return { ok: false, motif: "Seuls les administrateurs de l'agenda suppriment les étiquettes." };
           D.etiquettes = D.etiquettes.filter(t => t.id !== corps.id);
           D.evenements.forEach(e => { e.etiquettes = String(e.etiquettes || "").split(",").filter(x => x && x !== corps.id).join(","); });
           sauver(D); return { ok: true };

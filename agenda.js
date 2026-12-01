@@ -468,13 +468,13 @@
     let edit = null;
     function dessiner(msg, cl) {
       const droit = peutEtiquettes();
-      box.innerHTML = `<h2>Étiquettes</h2><p class="sous">Partagées par tous les utilisateurs de l'agenda de la commune.${droit ? "" : " Seuls les administrateurs de l'agenda les créent et les modifient."}</p>`
+      box.innerHTML = `<h2>Étiquettes</h2><p class="sous">Partagées par tous les utilisateurs de l'agenda de la commune.${droit ? (SESSION && SESSION.admin ? "" : " Seuls les administrateurs de l'agenda les suppriment.") : " Seuls les administrateurs de l'agenda les créent et les modifient."}</p>`
         + DATA.etiquettes.map(t => edit && edit.id === t.id
           ? `<div style="padding:8px 0;border-bottom:1px solid var(--soft)"><input type="text" id="e-nom" maxlength="40" value="${esc(edit.nom)}"><div class="palette" style="margin:8px 0">${PALETTE.map(c => `<button type="button" data-coul="${c}" class="${edit.couleur === c ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>`
             + (edit.confirmer
               ? `<p style="margin:4px 0 8px">Supprimer « ${esc(edit.nom)} » ?${(n => n ? ` Elle sera retirée de ${n} événement${n > 1 ? "s" : ""} ; les événements eux-mêmes sont gardés.` : "")(DATA.evenements.filter(e => e.supprime !== "oui" && idsEtq(e).includes(edit.id)).length)}</p>`
                 + `<div class="actions" style="margin-top:0"><button type="button" class="btn" data-e="garder">Garder</button><button type="button" class="btn dang" data-e="suppr-oui">Oui, supprimer</button></div></div>`
-              : `<div class="actions" style="margin-top:0"><button type="button" class="btn dang" data-e="suppr">Supprimer</button><button type="button" class="btn" data-e="annuler">Annuler</button><button type="button" class="btn prim" data-e="ok">Enregistrer</button></div></div>`)
+              : `<div class="actions" style="margin-top:0">${SESSION && SESSION.admin ? `<button type="button" class="btn dang" data-e="suppr">Supprimer</button>` : ""}<button type="button" class="btn" data-e="annuler">Annuler</button><button type="button" class="btn prim" data-e="ok">Enregistrer</button></div></div>`)
           : `<div class="etq"><i style="background:${esc(t.couleur)}"></i><span>${esc(t.nom)}</span>${droit ? `<button type="button" class="btn" data-edit="${esc(t.id)}" style="padding:4px 10px;font-size:.82rem">Modifier</button>` : ""}</div>`).join("")
         + (DATA.etiquettes.length ? "" : `<p class="vide">Aucune étiquette pour l'instant${droit ? " : crée-les depuis un événement (« + Nouvelle étiquette »)" : ""}.</p>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div><div class="actions"><button type="button" class="btn" data-e="fermer">Fermer</button></div>`;
