@@ -1,0 +1,593 @@
+/* Agenda mairie — appli partagée des élus, adjoints et administratifs d'une commune.
+   - Même code d'accès que la collecte ; le serveur vérifie le droit « agenda »
+     coché dans la console, à chaque appel.
+   - Rien n'est publié dans le dépôt GitHub (public) : les événements sont lus et
+     écrits à la demande, via n8n (webhook pav-agenda), dans le classeur de la commune.
+   - Dates en heure locale de la commune (Europe/Paris), sans fuseau :
+     « 2026-12-03T18:30 » ou « 2026-12-03 » pour une journée entière.
+   - Les répétitions sont stockées une fois (règle + exceptions) et déroulées ici.
+   Contrat d'API : agenda-mairie/cahier-technique.md (projet « Services mairies »). */
+(function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const lire = k => { try { return localStorage.getItem(k); } catch { return null; } };
+  const ecrire = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
+
+  let CONF = {}, CODE = "", SESSION = null, DEMO = false;
+  let DATA = { evenements: [], etiquettes: [], groupes: [], utilisateurs: [] };
+  let VUE = lire("agenda-vue") || ""; // sinon : réglage de la commune (config.json), au démarrage
+  const VUES = ["mois", "semaine", "jour", "liste"];
+  /* Paramètres de la commune (config.json, généré par n8n depuis Agenda_Parametres,
+     avec repli sur Agenda_Defauts du classeur commun). */
+  const P = k => (CONF.agenda || {})[k];
+  /* Qui crée, renomme et supprime les étiquettes : « tous » (défaut) ou « admin »
+     (droit Agenda = admin dans la console). Le serveur applique la même règle :
+     ici on évite seulement de proposer ce qui serait refusé. */
+  const peutEtiquettes = () => P("etiquettes_creation") !== "admin" || !!(SESSION && SESSION.admin);
+  let REF = new Date(); REF.setHours(12, 0, 0, 0);
+  let FILTRE = new Set(); // étiquettes masquées
+  let CHARGE = { du: "", au: "" };
+
+  /* ── Dates ─────────────────────────────────────────────────────────────── */
+  const p2 = n => String(n).padStart(2, "0");
+  const iso = d => d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+  const isoH = d => iso(d) + "T" + p2(d.getHours()) + ":" + p2(d.getMinutes());
+  const versDate = s => { const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/); return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null; };
+  const ajJ = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const lundi = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
+  const fr = (d, o) => d.toLocaleDateString("fr-FR", o);
+  const heure = d => p2(d.getHours()) + ":" + p2(d.getMinutes());
+  const AUJ = () => iso(new Date());
+  const maj = t => t.charAt(0).toUpperCase() + t.slice(1);
+
+  /* ── Répétitions ───────────────────────────────────────────────────────── */
+  const REPET = [["aucune", "Ne se répète pas"], ["quotidien", "Chaque jour"], ["hebdo", "Chaque semaine"], ["bihebdo", "Toutes les deux semaines"], ["mensuel", "Chaque mois (même date)"], ["mensuel_jour", "Chaque mois (même jour de semaine)"], ["annuel", "Chaque année"]];
+  const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+  /* Rang du jour dans le mois : 1 à 4, ou -1 pour « le dernier » (5e occurrence). */
+  const rang = d => { const n = Math.ceil(d.getDate() / 7); return n >= 5 ? -1 : n; };
+  const libRang = d => { const n = rang(d); return (n === -1 ? "le dernier " : n === 1 ? "le 1er " : "le " + n + "e ") + JOURS[d.getDay()]; };
+  /* Libellé d'une répétition, précisé avec la date de début (« chaque mois, le 1er jeudi »). */
+  function libRepet(r, d) {
+    if (!d) return (REPET.find(x => x[0] === r) || [r, r])[1];
+    if (r === "hebdo") return "Chaque semaine, le " + JOURS[d.getDay()];
+    if (r === "bihebdo") return "Toutes les deux semaines, le " + JOURS[d.getDay()];
+    if (r === "mensuel") return "Chaque mois, le " + d.getDate();
+    if (r === "mensuel_jour") return "Chaque mois, " + libRang(d);
+    if (r === "annuel") return "Chaque année, le " + fr(d, { day: "numeric", month: "long" });
+    return (REPET.find(x => x[0] === r) || [r, r])[1];
+  }
+  /* N-ième jour de semaine wd du mois (n = -1 : le dernier). */
+  function nieme(an, mo, wd, n, h, mi) {
+    an += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12; // mois au-delà de décembre
+    if (n === -1) { const d = new Date(an, mo + 1, 0, h, mi); d.setDate(d.getDate() - (d.getDay() - wd + 7) % 7); return d; }
+    const d = new Date(an, mo, 1, h, mi); d.setDate(1 + (wd - d.getDay() + 7) % 7 + 7 * (n - 1)); return d.getMonth() === mo ? d : null;
+  }
+  /* Occurrences d'un événement entre deux dates (incluses), au plus 1000. */
+  function occurrences(e, du, au) {
+    const s = versDate(e.debut), f = versDate(e.fin) || s; if (!s) return [];
+    const duree = Math.max(0, f - s), r = e.repetition || "aucune";
+    const fin = e.repetition_fin ? ajJ(versDate(e.repetition_fin), 1) : null;
+    const exc = new Set(String(e.exceptions || "").split(",").map(x => x.trim()).filter(Boolean));
+    const borneA = ajJ(versDate(au), 1), borneD = versDate(du);
+    const res = [];
+    const pousser = d => {
+      const fd = new Date(d.getTime() + duree);
+      if (d < borneA && (fd >= borneD || iso(d) >= du) && !exc.has(iso(d))) res.push({ e, debut: d, fin: fd, cle: e.id + "@" + iso(d) });
+    };
+    if (r === "aucune") { pousser(s); return res; }
+    for (let i = 0; i < 1000; i++) {
+      let d;
+      if (r === "quotidien") d = ajJ(s, i);
+      else if (r === "hebdo") d = ajJ(s, 7 * i);
+      else if (r === "bihebdo") d = ajJ(s, 14 * i);
+      else if (r === "mensuel" || r === "annuel") {
+        d = new Date(s); const k = r === "mensuel" ? i : 12 * i;
+        d.setDate(1); d.setMonth(d.getMonth() + k); d.setDate(s.getDate());
+        if (d.getDate() !== s.getDate()) continue; // 31 d'un mois qui n'en a que 30 : pas d'occurrence
+      } else if (r === "mensuel_jour") {
+        d = nieme(s.getFullYear(), s.getMonth() + i, s.getDay(), rang(s), s.getHours(), s.getMinutes());
+        if (!d) continue;
+      } else break;
+      if (d >= borneA || (fin && d >= fin)) break;
+      pousser(d);
+    }
+    return res;
+  }
+  /* Jours couverts par une occurrence (un événement qui finit à minuit ne déborde pas). */
+  function joursCouverts(o) {
+    const j = [], d0 = new Date(o.debut); d0.setHours(0, 0, 0, 0);
+    let fin = new Date(o.fin);
+    if (o.e.journee !== "oui" && fin > o.debut && fin.getHours() === 0 && fin.getMinutes() === 0) fin = new Date(fin.getTime() - 1);
+    for (let d = d0, n = 0; d <= fin && n < 62; d = ajJ(d, 1), n++) j.push(iso(d));
+    return j.length ? j : [iso(o.debut)];
+  }
+
+  /* ── Serveur ───────────────────────────────────────────────────────────── */
+  function endpoint() {
+    const a = CONF.agenda || {}, d = CONF.depot || {};
+    return a.endpoint || (d.endpoint ? String(d.endpoint).replace(/pav-photo(\/?)$/, "pav-agenda$1") : "");
+  }
+  async function api(action, donnees) {
+    const corps = Object.assign({ action, code: CODE, commune: (CONF.commune && (CONF.commune.id || CONF.commune.nom)) || "" }, donnees || {});
+    if (DEMO) { const j = await window.PAV_AGENDA_DEMO(corps); if (!j || !j.ok) throw new Error((j && j.motif) || "Refusé."); return j; }
+    const url = endpoint(); if (!url) throw new Error("Aucun serveur configuré pour l'agenda de cette commune.");
+    let r;
+    try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }); }
+    catch { throw new Error("Réseau indisponible : réessaie dans un instant."); }
+    const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
+    if (r.status === 401 || r.status === 403) { const e = new Error((j && j.motif) || "Code refusé pour l'agenda."); e.refus = true; throw e; }
+    if (!r.ok || !j) throw new Error(r.status >= 500 ? "Le serveur a rencontré une erreur : réessaie plus tard." : "Réponse inattendue du serveur (" + r.status + ").");
+    if (!j.ok) throw new Error(j.motif || "Refusé.");
+    return j;
+  }
+
+  /* ── Code d'accès ──────────────────────────────────────────────────────── */
+  function lireCodeAdresse() {
+    try {
+      const u = new URL(location.href), h = new URLSearchParams(u.hash.replace(/^#/, ""));
+      const c = h.get("code") || u.searchParams.get("code");
+      if (!c) return;
+      ecrire("pav-agenda-code", c.trim().toUpperCase());
+      u.searchParams.delete("code"); h.delete("code");
+      const reste = h.toString();
+      history.replaceState(null, "", u.pathname + u.search + (reste ? "#" + reste : ""));
+    } catch {}
+  }
+  function ecranCode(texte) {
+    $("ecran-agenda").hidden = true; $("ecran-code").hidden = false; $("b-auj").hidden = true;
+    if (texte) $("code-texte").textContent = texte;
+    $("code-in").value = ""; setTimeout(() => $("code-in").focus(), 50);
+  }
+  async function entrer(code) {
+    CODE = String(code || "").trim().toUpperCase();
+    if (!CODE) return ecranCode();
+    $("code-msg").textContent = "Vérification…"; $("code-msg").className = "msg";
+    try {
+      const j = await api("session");
+      SESSION = { id: j.id, nom: j.nom || "", groupes: j.groupes || [], admin: !!j.admin };
+      ecrire("pav-agenda-code", CODE);
+      $("code-msg").textContent = "";
+      $("ecran-code").hidden = true; $("ecran-agenda").hidden = false; $("b-auj").hidden = false;
+      $("t-qui").textContent = SESSION.nom ? "Connecté : " + SESSION.nom : "";
+      CHARGE = { du: "", au: "" };
+      await charger(true);
+    } catch (e) {
+      if (e.refus) { ecrire("pav-agenda-code", null); CODE = ""; }
+      ecranCode(); $("code-msg").textContent = e.message; $("code-msg").className = "msg err";
+    }
+  }
+
+  /* ── Chargement ────────────────────────────────────────────────────────── */
+  function plage() {
+    if (VUE === "mois") { const d1 = new Date(REF.getFullYear(), REF.getMonth(), 1); const l = lundi(d1); return [l, ajJ(l, 41)]; }
+    if (VUE === "semaine") { const l = lundi(REF); return [l, ajJ(l, 6)]; }
+    if (VUE === "jour") { const d = new Date(REF); d.setHours(0, 0, 0, 0); return [d, d]; }
+    const d = new Date(); d.setHours(0, 0, 0, 0); return [d, ajJ(d, 59)];
+  }
+  async function charger(force) {
+    const [a, b] = plage(), du = iso(ajJ(a, -31)), au = iso(ajJ(b, 31));
+    rendre(); // affichage immédiat avec ce qu'on a
+    if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
+    try {
+      const j = await api("lister", { du, au });
+      DATA = { evenements: j.evenements || [], etiquettes: j.etiquettes || [], groupes: j.groupes || [], utilisateurs: j.utilisateurs || [] };
+      CHARGE = { du, au };
+      rendre();
+    } catch (e) {
+      if (e.refus) return ecranCode(e.message);
+      toast(e.message);
+    }
+  }
+
+  /* ── Rendu ─────────────────────────────────────────────────────────────── */
+  const etq = id => DATA.etiquettes.find(t => t.id === id);
+  const idsEtq = e => String(e.etiquettes || "").split(",").map(x => x.trim()).filter(Boolean);
+  const couleur = e => { const t = idsEtq(e).map(etq).find(Boolean); return t ? t.couleur : "var(--brand)"; };
+  const nomUtil = id => { const u = DATA.utilisateurs.find(x => x.id === id); return u ? u.nom : id; };
+  function visibles(du, au) {
+    const l = [];
+    DATA.evenements.forEach(e => {
+      if (e.supprime === "oui") return;
+      const ids = idsEtq(e);
+      if (ids.length && ids.every(i => FILTRE.has(i))) return;
+      occurrences(e, du, au).forEach(o => l.push(o));
+    });
+    return l.sort((x, y) => (x.e.journee === "oui" ? 0 : 1) - (y.e.journee === "oui" ? 0 : 1) || x.debut - y.debut);
+  }
+  function parJour(occ) {
+    const m = new Map();
+    occ.forEach(o => joursCouverts(o).forEach(j => { if (!m.has(j)) m.set(j, []); m.get(j).push(o); }));
+    return m;
+  }
+  function libHoraire(o, jour) {
+    if (o.e.journee === "oui") return "Journée";
+    const dj = iso(o.debut), fj = iso(o.fin);
+    if (dj === fj) return heure(o.debut) + "–" + heure(o.fin);
+    if (jour === dj) return "dès " + heure(o.debut);
+    if (jour === fj) return "→ " + heure(o.fin);
+    return "Journée";
+  }
+  function rendreFiltres() {
+    const b = $("filtres");
+    if (!DATA.etiquettes.length) { b.innerHTML = ""; return; }
+    b.innerHTML = '<span class="eyebrow">Étiquettes</span>' + DATA.etiquettes.map(t =>
+      `<button type="button" class="chip ${FILTRE.has(t.id) ? "off" : ""}" data-filtre="${esc(t.id)}" aria-pressed="${!FILTRE.has(t.id)}" title="Afficher ou masquer"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</button>`).join("");
+  }
+  function ligne(o, jour) {
+    const e = o.e, tags = idsEtq(e).map(etq).filter(Boolean);
+    return `<button type="button" class="ligne" data-occ="${esc(o.cle)}" style="--c:${esc(couleur(e))}">`
+      + `<span class="h">${esc(libHoraire(o, jour))}</span><span class="c"><b>${esc(e.titre)}${e.repetition && e.repetition !== "aucune" ? " ↻" : ""}</b>`
+      + (e.lieu ? `<small>📍 ${esc(e.lieu)}</small>` : "")
+      + (tags.length ? `<span class="tags">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</span>` : "")
+      + `</span></button>`;
+  }
+  function blocJour(d, liste) {
+    const j = iso(d), l = liste || [];
+    const t = fr(d, { weekday: "long", day: "numeric", month: "long" });
+    return `<div class="jour${j === AUJ() ? " auj" : ""}" data-jour="${j}"><div class="jour-t"><b>${esc(t.charAt(0).toUpperCase() + t.slice(1))}</b>`
+      + `<button type="button" class="btn" data-ajout="${j}">+ Ajouter</button></div>`
+      + (l.length ? l.map(o => ligne(o, j)).join("") : '<p class="vide">—</p>') + `</div>`;
+  }
+  function rendre() {
+    document.querySelectorAll(".vues button").forEach(b => b.classList.toggle("on", b.dataset.vue === VUE));
+    rendreFiltres();
+    const [a, b] = plage(), occ = visibles(iso(a), iso(b)), pj = parJour(occ), v = $("vue");
+    if (VUE === "mois") {
+      $("periode").textContent = maj(fr(REF, { month: "long", year: "numeric" }));
+      let h = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map(x => `<div class="jt eyebrow">${x}</div>`).join("");
+      for (let i = 0; i < 42; i++) {
+        const d = ajJ(a, i), j = iso(d), l = pj.get(j) || [], hors = d.getMonth() !== REF.getMonth();
+        if (i === 35 && hors) break; // 6e ligne entièrement hors du mois : inutile
+        h += `<div class="j${hors ? " hors" : ""}${j === AUJ() ? " auj" : ""}" data-jourmois="${j}"><span class="n">${d.getDate()}</span>`
+          + l.slice(0, 3).map(o => `<button type="button" class="ev" data-occ="${esc(o.cle)}" style="--c:${esc(couleur(o.e))}" title="${esc(o.e.titre)}">${o.e.journee === "oui" || iso(o.debut) !== j ? "" : `<b>${heure(o.debut)}</b>`}${esc(o.e.titre)}</button>`).join("")
+          + (l.length > 3 ? `<span class="plus">+${l.length - 3}</span>` : "") + `</div>`;
+      }
+      v.innerHTML = `<div class="mois">${h}</div>`;
+    } else if (VUE === "semaine") {
+      $("periode").textContent = "Semaine du " + fr(a, { day: "numeric", month: "long" });
+      let h = ""; for (let i = 0; i < 7; i++) { const d = ajJ(a, i); h += blocJour(d, pj.get(iso(d))); }
+      v.innerHTML = `<div class="jours sem">${h}</div>`;
+    } else if (VUE === "jour") {
+      $("periode").textContent = maj(fr(a, { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
+      v.innerHTML = `<div class="jours">${blocJour(a, pj.get(iso(a)))}</div>`;
+    } else {
+      $("periode").textContent = "À venir";
+      const jours = [...pj.keys()].filter(j => j >= iso(a) && j <= iso(b)).sort();
+      v.innerHTML = jours.length ? `<div class="jours">${jours.map(j => blocJour(versDate(j), pj.get(j))).join("")}</div>`
+        : '<div class="jour"><p class="vide">Rien de prévu dans les 60 prochains jours.</p></div>';
+    }
+  }
+  function trouverOcc(cle) {
+    const [id, j] = String(cle).split("@"), e = DATA.evenements.find(x => x.id === id); if (!e) return null;
+    return occurrences(e, j, j).find(o => iso(o.debut) === j) || null;
+  }
+
+  /* ── Fenêtres ──────────────────────────────────────────────────────────── */
+  function fenetre(html) {
+    const f = document.createElement("div"); f.className = "fond";
+    f.innerHTML = `<div class="fen" role="dialog" aria-modal="true">${html}</div>`;
+    document.body.appendChild(f);
+    const fermer = () => { f.remove(); document.removeEventListener("keydown", k); };
+    const k = e => { if (e.key === "Escape") fermer(); };
+    f.addEventListener("mousedown", e => { if (e.target === f) fermer(); });
+    document.addEventListener("keydown", k);
+    f.fermer = fermer; return f;
+  }
+  function toast(t) {
+    const x = document.createElement("div"); x.className = "toast"; x.textContent = t; document.body.appendChild(x);
+    setTimeout(() => x.remove(), 3500);
+  }
+  const LIB_REP = Object.fromEntries(REPET);
+
+  function detail(o) {
+    const e = o.e, tags = idsEtq(e).map(etq).filter(Boolean);
+    const quand = e.journee === "oui"
+      ? (iso(o.debut) === iso(o.fin) ? fr(o.debut, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "Du " + fr(o.debut, { day: "numeric", month: "long" }) + " au " + fr(o.fin, { day: "numeric", month: "long", year: "numeric" }))
+      : (iso(o.debut) === iso(o.fin) ? fr(o.debut, { weekday: "long", day: "numeric", month: "long" }) + ", " + heure(o.debut) + "–" + heure(o.fin)
+        : "Du " + fr(o.debut, { day: "numeric", month: "long" }) + " " + heure(o.debut) + " au " + fr(o.fin, { day: "numeric", month: "long" }) + " " + heure(o.fin));
+    const grp = String(e.groupes || "").split(",").filter(Boolean).map(g => (DATA.groupes.find(x => x.id === g) || {}).nom || g);
+    const part = String(e.participants || "").split(",").filter(Boolean).map(nomUtil);
+    const serie = e.repetition && e.repetition !== "aucune";
+    const f = fenetre(`<div class="detail"><h2>${esc(e.titre)}</h2><p class="sous">${esc(quand)}</p>`
+      + (serie ? `<p><span class="k">Répétition :</span> ${esc(libRepet(e.repetition, versDate(e.debut)))}${e.repetition_fin ? " jusqu'au " + esc(fr(versDate(e.repetition_fin), { day: "numeric", month: "long", year: "numeric" })) : ""}</p>` : "")
+      + (e.lieu ? `<p><span class="k">Lieu :</span> ${esc(e.lieu)}</p>` : "")
+      + (part.length ? `<p><span class="k">Participants :</span> ${esc(part.join(", "))}</p>` : "")
+      + (DATA.groupes.length > 1 && grp.length ? `<p><span class="k">Visible par :</span> ${esc(grp.join(", "))}</p>` : "")
+      + (tags.length ? `<div class="choix" style="margin:8px 0">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</div>` : "")
+      + (e.description ? `<p style="white-space:pre-wrap;margin-top:10px">${esc(e.description)}</p>` : "")
+      + `<p class="k" style="margin-top:12px">Créé par ${esc(nomUtil(e.auteur) || "—")}${e.modifie_par && e.modifie_par !== e.auteur ? " · modifié par " + esc(nomUtil(e.modifie_par)) : ""}</p>`
+      + `<div class="msg" aria-live="polite"></div>`
+      + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button><button type="button" class="btn dang" data-a="suppr">Supprimer</button><button type="button" class="btn prim" data-a="modif">${serie ? "Modifier la série" : "Modifier"}</button></div></div>`);
+    const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
+    box.querySelector('[data-a="fermer"]').onclick = f.fermer;
+    box.querySelector('[data-a="modif"]').onclick = () => { f.fermer(); formulaire(e); };
+    box.querySelector('[data-a="suppr"]').onclick = () => {
+      const act = box.querySelector(".actions");
+      act.innerHTML = serie
+        ? `<button type="button" class="btn" data-s="non">Annuler</button><button type="button" class="btn dang" data-s="une">Seulement le ${esc(fr(o.debut, { day: "numeric", month: "long" }))}</button><button type="button" class="btn dang" data-s="tout">Toute la série</button>`
+        : `<button type="button" class="btn" data-s="non">Annuler</button><button type="button" class="btn dang" data-s="tout">Oui, supprimer</button>`;
+      dire(serie ? "Supprimer cette occurrence, ou toute la série ?" : "Supprimer cet événement pour tout le monde ?");
+      act.querySelectorAll("[data-s]").forEach(b => b.onclick = async () => {
+        if (b.dataset.s === "non") { f.fermer(); detail(o); return; }
+        act.querySelectorAll("button").forEach(x => x.disabled = true); dire("Suppression…");
+        try {
+          await api("supprimer", b.dataset.s === "une" ? { id: e.id, date: iso(o.debut) } : { id: e.id });
+          if (b.dataset.s === "une") e.exceptions = [e.exceptions, iso(o.debut)].filter(Boolean).join(",");
+          else e.supprime = "oui";
+          f.fermer(); rendre(); toast("Supprimé.");
+        } catch (er) { dire(er.message, "err"); act.querySelectorAll("button").forEach(x => x.disabled = false); }
+      });
+    };
+  }
+
+  /* Lieux proposés : ceux réglés pour la commune, puis ceux déjà utilisés. */
+  function lieuxFrequents() {
+    const l = [].concat(P("lieux") || []);
+    DATA.evenements.forEach(e => { if (e.lieu && e.supprime !== "oui") l.push(e.lieu); });
+    return [...new Set(l.map(x => String(x).trim()).filter(Boolean))].slice(0, 30);
+  }
+  const PALETTE = ["#1F6B3A", "#2E7DB8", "#7A4FB3", "#B3382C", "#C97A14", "#0F8C8C", "#B3478A", "#5B6B2E", "#6A716B"];
+  function formulaire(e, jour) {
+    const neuf = !e;
+    const hDef = String(P("heure_debut") || "09:00").split(":").map(Number);
+    const s = e ? versDate(e.debut) : (() => { const d = jour ? versDate(jour) : new Date(REF); const n = new Date(); if (jour && jour !== AUJ()) d.setHours(hDef[0] || 9, hDef[1] || 0, 0, 0); else d.setHours(Math.min(n.getHours() + 1, 20), 0, 0, 0); return d; })();
+    const f0 = e ? versDate(e.fin) || s : new Date(s.getTime() + (Number(P("duree_min")) || 60) * 60000);
+    const st = {
+      titre: e ? e.titre : "", journee: e ? e.journee === "oui" : false,
+      dd: iso(s), hd: heure(s), df: iso(f0), hf: heure(f0),
+      lieu: e ? e.lieu || "" : "", description: e ? e.description || "" : "",
+      etq: new Set(e ? idsEtq(e) : []),
+      grp: new Set(e ? String(e.groupes || "").split(",").filter(Boolean) : (SESSION.groupes.length ? SESSION.groupes : DATA.groupes.map(g => g.id)).slice(0, 1)),
+      part: new Set(e ? String(e.participants || "").split(",").filter(Boolean) : []),
+      rep: e ? e.repetition || "aucune" : "aucune", repFin: e ? e.repetition_fin || "" : "",
+      nouvEtq: null
+    };
+    if (neuf && !st.grp.size && DATA.groupes[0]) st.grp.add(DATA.groupes[0].id);
+    const f = fenetre(""), box = f.querySelector(".fen");
+    function dessiner() {
+      box.innerHTML = `<h2>${neuf ? "Nouvel événement" : "Modifier l'événement"}</h2>`
+        + (!neuf && st.rep !== "aucune" ? '<p class="sous">Les changements s\'appliquent à toute la série.</p>' : '<p class="sous">Visible par les membres des groupes choisis.</p>')
+        + `<label class="champ"><span>Titre</span><input type="text" id="f-titre" maxlength="120" value="${esc(st.titre)}" placeholder="ex. Conseil municipal"></label>`
+        + `<label class="case"><input type="checkbox" id="f-jour"${st.journee ? " checked" : ""}> Toute la journée</label>`
+        + `<div class="deux"><label class="champ"><span>Début</span><input type="date" id="f-dd" value="${st.dd}"></label>`
+        + (st.journee ? `<label class="champ"><span>Fin</span><input type="date" id="f-df" value="${st.df}"></label></div>`
+          : `<label class="champ"><span>Heure</span><input type="time" id="f-hd" value="${st.hd}" step="300"></label></div>`
+          + `<div class="deux"><label class="champ"><span>Fin</span><input type="date" id="f-df" value="${st.df}"></label><label class="champ"><span>Heure</span><input type="time" id="f-hf" value="${st.hf}" step="300"></label></div>`)
+        + `<label class="champ"><span>Lieu</span><input type="text" id="f-lieu" maxlength="120" value="${esc(st.lieu)}" placeholder="ex. Salle du conseil" list="f-lieux"></label>`
+        + `<datalist id="f-lieux">${lieuxFrequents().map(l => `<option value="${esc(l)}">`).join("")}</datalist>`
+        + `<div class="champ"><span>Étiquettes</span><div class="choix" id="f-etq">`
+        + DATA.etiquettes.map(t => `<button type="button" class="chip${st.etq.has(t.id) ? " on" : ""}" data-etq="${esc(t.id)}" style="--c:${esc(t.couleur)}" aria-pressed="${st.etq.has(t.id)}"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</button>`).join("")
+        + (peutEtiquettes() ? `<button type="button" class="chip" data-etq-nouv="1">+ Nouvelle étiquette</button>` : (DATA.etiquettes.length ? "" : '<span class="vide">Aucune étiquette : la mairie les crée.</span>')) + `</div>`
+        + (st.nouvEtq ? `<div style="margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px"><input type="text" id="f-netq" maxlength="40" placeholder="Nom de l'étiquette" value="${esc(st.nouvEtq.nom)}">`
+          + `<div class="palette" style="margin:8px 0">${PALETTE.map(c => `<button type="button" data-coul="${c}" class="${st.nouvEtq.couleur === c ? "on" : ""}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join("")}</div>`
+          + `<div class="actions" style="margin-top:4px"><button type="button" class="btn" data-netq="non">Annuler</button><button type="button" class="btn prim" data-netq="oui">Créer l'étiquette</button></div></div>` : "")
+        + `</div>`
+        + (DATA.groupes.length > 1 ? `<div class="champ"><span>Visible par</span><div class="choix">${DATA.groupes.map(g => `<button type="button" class="chip${st.grp.has(g.id) ? " on" : ""}" data-grp="${esc(g.id)}" aria-pressed="${st.grp.has(g.id)}">${esc(g.nom)}</button>`).join("")}</div></div>` : "")
+        + (DATA.utilisateurs.length ? `<div class="champ"><span>Participants</span><div class="choix">${DATA.utilisateurs.map(u => `<button type="button" class="chip${st.part.has(u.id) ? " on" : ""}" data-part="${esc(u.id)}" aria-pressed="${st.part.has(u.id)}">${esc(u.nom)}${u.fonction ? " · " + esc(u.fonction) : ""}</button>`).join("")}</div></div>` : "")
+        + `<div class="deux"><label class="champ"><span>Répétition</span><select id="f-rep">${REPET.map(r => `<option value="${r[0]}"${st.rep === r[0] ? " selected" : ""}>${esc(libRepet(r[0], versDate(st.dd)))}</option>`).join("")}</select></label>`
+        + (st.rep !== "aucune" ? `<label class="champ"><span>Jusqu'au (facultatif)</span><input type="date" id="f-repfin" value="${esc(st.repFin)}"></label>` : "<span></span>") + `</div>`
+        + `<label class="champ"><span>Notes</span><textarea id="f-desc" maxlength="2000" placeholder="Ordre du jour, documents à apporter…">${esc(st.description)}</textarea></label>`
+        + `<div class="msg" aria-live="polite"></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="annuler">Annuler</button><button type="button" class="btn prim" data-a="ok">${neuf ? "Ajouter" : "Enregistrer"}</button></div>`;
+      lier();
+    }
+    function lire() {
+      const v = id => { const x = box.querySelector("#" + id); return x ? x.value : null; };
+      st.titre = v("f-titre"); st.lieu = v("f-lieu"); st.description = v("f-desc");
+      st.dd = v("f-dd") || st.dd; st.df = v("f-df") || st.df;
+      if (v("f-hd") != null) st.hd = v("f-hd") || st.hd; if (v("f-hf") != null) st.hf = v("f-hf") || st.hf;
+      if (v("f-repfin") != null) st.repFin = v("f-repfin");
+      if (st.nouvEtq && v("f-netq") != null) st.nouvEtq.nom = v("f-netq");
+    }
+    const dire = (t, c) => { const m = box.querySelector(".msg"); if (m) { m.textContent = t; m.className = "msg " + (c || ""); } };
+    function lier() {
+      box.querySelector("#f-jour").onchange = ev => { lire(); st.journee = ev.target.checked; dessiner(); };
+      box.querySelector("#f-rep").onchange = ev => { lire(); st.rep = ev.target.value; dessiner(); };
+      /* Début déplacé : la fin suit, durée conservée. */
+      const dd = box.querySelector("#f-dd"), hd = box.querySelector("#f-hd");
+      const suivre = () => {
+        const avant = versDate(st.dd + "T" + st.hd), finAv = versDate(st.df + "T" + st.hf), duree = Math.max(0, finAv - avant);
+        lire(); const ap = versDate(st.dd + "T" + st.hd); if (!ap) return;
+        const nf = new Date(ap.getTime() + duree); st.df = iso(nf); st.hf = heure(nf);
+        const df = box.querySelector("#f-df"), hf = box.querySelector("#f-hf"); if (df) df.value = st.df; if (hf) hf.value = st.hf;
+      };
+      dd.onchange = () => { suivre(); if (st.rep === "aucune") return; dessiner(); }; if (hd) hd.onchange = suivre;
+      box.querySelectorAll("[data-etq]").forEach(b => b.onclick = () => { lire(); const k = b.dataset.etq; st.etq.has(k) ? st.etq.delete(k) : st.etq.add(k); dessiner(); });
+      box.querySelectorAll("[data-grp]").forEach(b => b.onclick = () => { lire(); const k = b.dataset.grp; st.grp.has(k) ? st.grp.delete(k) : st.grp.add(k); dessiner(); });
+      box.querySelectorAll("[data-part]").forEach(b => b.onclick = () => { lire(); const k = b.dataset.part; st.part.has(k) ? st.part.delete(k) : st.part.add(k); dessiner(); });
+      const nb = box.querySelector("[data-etq-nouv]");
+      if (nb) nb.onclick = () => { lire(); st.nouvEtq = { nom: "", couleur: PALETTE[DATA.etiquettes.length % PALETTE.length] }; dessiner(); const i = box.querySelector("#f-netq"); if (i) i.focus(); };
+      box.querySelectorAll("[data-coul]").forEach(b => b.onclick = () => { lire(); st.nouvEtq.couleur = b.dataset.coul; dessiner(); });
+      box.querySelectorAll("[data-netq]").forEach(b => b.onclick = async () => {
+        lire();
+        if (b.dataset.netq === "non") { st.nouvEtq = null; dessiner(); return; }
+        const nom = (st.nouvEtq.nom || "").trim();
+        if (!nom) return dire("Donne un nom à l'étiquette.", "err");
+        if (DATA.etiquettes.some(t => t.nom.toLowerCase() === nom.toLowerCase())) return dire("Cette étiquette existe déjà.", "err");
+        b.disabled = true;
+        try { const j = await api("etiquette", { nom, couleur: st.nouvEtq.couleur }); DATA.etiquettes.push(j.etiquette); st.etq.add(j.etiquette.id); st.nouvEtq = null; dessiner(); rendreFiltres(); }
+        catch (er) { dire(er.message, "err"); b.disabled = false; }
+      });
+      box.querySelector('[data-a="annuler"]').onclick = f.fermer;
+      box.querySelector('[data-a="ok"]').onclick = enregistrer;
+    }
+    async function enregistrer() {
+      lire();
+      const titre = (st.titre || "").trim();
+      if (!titre) return dire("Donne un titre à l'événement.", "err");
+      const debut = st.journee ? st.dd : st.dd + "T" + st.hd, fin = st.journee ? (st.df || st.dd) : st.df + "T" + st.hf;
+      if (!versDate(debut) || !versDate(fin)) return dire("Date ou heure incomplète.", "err");
+      if (versDate(fin) < versDate(debut)) return dire("La fin est avant le début.", "err");
+      if (DATA.groupes.length > 1 && !st.grp.size) return dire("Choisis au moins un groupe qui verra l'événement.", "err");
+      if (st.rep !== "aucune" && st.repFin && st.repFin < st.dd) return dire("La date de fin de répétition est avant le début.", "err");
+      const ev = {
+        id: e ? e.id : "", titre, debut, fin, journee: st.journee ? "oui" : "non", lieu: (st.lieu || "").trim(), description: (st.description || "").trim(),
+        etiquettes: [...st.etq].join(","), groupes: [...st.grp].join(","), participants: [...st.part].join(","),
+        repetition: st.rep, repetition_fin: st.rep !== "aucune" ? st.repFin || "" : "", exceptions: e ? e.exceptions || "" : ""
+      };
+      const ok = box.querySelector('[data-a="ok"]'); ok.disabled = true; dire("Enregistrement…");
+      try {
+        const j = await api("enregistrer", { evenement: ev });
+        const r = j.evenement || ev, i = DATA.evenements.findIndex(x => x.id === r.id);
+        if (i >= 0) DATA.evenements[i] = r; else DATA.evenements.push(r);
+        f.fermer(); REF = versDate(st.dd); REF.setHours(12); rendre(); toast(neuf ? "Événement ajouté." : "Événement enregistré.");
+        if (!(CHARGE.du && iso(REF) >= CHARGE.du && iso(REF) <= CHARGE.au)) charger(true);
+      } catch (er) { dire(er.message, "err"); ok.disabled = false; }
+    }
+    dessiner();
+    setTimeout(() => { const t = box.querySelector("#f-titre"); if (t && neuf) t.focus(); }, 30);
+  }
+
+  /* ── Menu : étiquettes, export, déconnexion ───────────────────────────── */
+  function menu() {
+    const f = fenetre(`<h2>Agenda ${esc((CONF.commune && CONF.commune.nom) || "")}</h2><p class="sous">${esc(SESSION && SESSION.nom ? "Connecté : " + SESSION.nom : "")}</p>`
+      + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="etq">Gérer les étiquettes</button>`
+      + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
+      + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
+      + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
+      + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`);
+    const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
+    box.querySelector('[data-m="fermer"]').onclick = f.fermer;
+    box.querySelector('[data-m="etq"]').onclick = () => { f.fermer(); etiquettes(); };
+    box.querySelector('[data-m="ics"]').onclick = () => { telechargerIcs(); };
+    box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-agenda-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisis un code d'accès pour revenir."); };
+    box.querySelector('[data-m="abo"]').onclick = async () => {
+      dire("Création du lien…");
+      try {
+        const j = await api("ics-lien");
+        box.querySelector(".actions").insertAdjacentHTML("beforebegin",
+          `<div class="champ"><span>Ton lien d'abonnement personnel (lecture seule)</span><input type="text" readonly value="${esc(j.url)}" onclick="this.select()">`
+          + `<span class="k" style="font-weight:400;color:var(--muted);font-size:.84rem">Google Agenda : « Autres agendas » → « + » → « À partir de l'URL », puis colle ce lien. Il est personnel : ne le partage pas.</span></div>`);
+        dire("");
+      } catch (er) { dire(er.message, "err"); }
+    };
+  }
+  function etiquettes() {
+    const f = fenetre(""), box = f.querySelector(".fen");
+    let edit = null;
+    function dessiner(msg, cl) {
+      const droit = peutEtiquettes();
+      box.innerHTML = `<h2>Étiquettes</h2><p class="sous">Partagées par tous les utilisateurs de l'agenda de la commune.${droit ? "" : " Seuls les administrateurs de l'agenda les créent et les modifient."}</p>`
+        + DATA.etiquettes.map(t => edit && edit.id === t.id
+          ? `<div style="padding:8px 0;border-bottom:1px solid var(--soft)"><input type="text" id="e-nom" maxlength="40" value="${esc(edit.nom)}"><div class="palette" style="margin:8px 0">${PALETTE.map(c => `<button type="button" data-coul="${c}" class="${edit.couleur === c ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>`
+            + (edit.confirmer
+              ? `<p style="margin:4px 0 8px">Supprimer « ${esc(edit.nom)} » ?${(n => n ? ` Elle sera retirée de ${n} événement${n > 1 ? "s" : ""} ; les événements eux-mêmes sont gardés.` : "")(DATA.evenements.filter(e => e.supprime !== "oui" && idsEtq(e).includes(edit.id)).length)}</p>`
+                + `<div class="actions" style="margin-top:0"><button type="button" class="btn" data-e="garder">Garder</button><button type="button" class="btn dang" data-e="suppr-oui">Oui, supprimer</button></div></div>`
+              : `<div class="actions" style="margin-top:0"><button type="button" class="btn dang" data-e="suppr">Supprimer</button><button type="button" class="btn" data-e="annuler">Annuler</button><button type="button" class="btn prim" data-e="ok">Enregistrer</button></div></div>`)
+          : `<div class="etq"><i style="background:${esc(t.couleur)}"></i><span>${esc(t.nom)}</span>${droit ? `<button type="button" class="btn" data-edit="${esc(t.id)}" style="padding:4px 10px;font-size:.82rem">Modifier</button>` : ""}</div>`).join("")
+        + (DATA.etiquettes.length ? "" : `<p class="vide">Aucune étiquette pour l'instant${droit ? " : crée-les depuis un événement (« + Nouvelle étiquette »)" : ""}.</p>`)
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div><div class="actions"><button type="button" class="btn" data-e="fermer">Fermer</button></div>`;
+      box.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { const t = etq(b.dataset.edit); edit = { id: t.id, nom: t.nom, couleur: t.couleur }; dessiner(); });
+      box.querySelectorAll("[data-coul]").forEach(b => b.onclick = () => { edit.nom = box.querySelector("#e-nom").value; edit.couleur = b.dataset.coul; dessiner(); });
+      box.querySelector('[data-e="fermer"]').onclick = f.fermer;
+      const an = box.querySelector('[data-e="annuler"]'); if (an) an.onclick = () => { edit = null; dessiner(); };
+      const ok = box.querySelector('[data-e="ok"]');
+      if (ok) ok.onclick = async () => {
+        edit.nom = box.querySelector("#e-nom").value.trim(); if (!edit.nom) return dessiner("Donne un nom.", "err");
+        try { const j = await api("etiquette", edit); const i = DATA.etiquettes.findIndex(t => t.id === edit.id); DATA.etiquettes[i] = j.etiquette; edit = null; dessiner("Étiquette enregistrée.", "bon"); rendre(); }
+        catch (er) { dessiner(er.message, "err"); }
+      };
+      const sp = box.querySelector('[data-e="suppr"]');
+      if (sp) sp.onclick = () => { edit.nom = box.querySelector("#e-nom").value; edit.confirmer = true; dessiner(); };
+      const ga = box.querySelector('[data-e="garder"]'); if (ga) ga.onclick = () => { edit.confirmer = false; dessiner(); };
+      const so = box.querySelector('[data-e="suppr-oui"]');
+      if (so) so.onclick = async () => {
+        try {
+          await api("etiquette", { id: edit.id, supprimer: true });
+          DATA.etiquettes = DATA.etiquettes.filter(t => t.id !== edit.id);
+          DATA.evenements.forEach(e => { e.etiquettes = idsEtq(e).filter(i => i !== edit.id).join(","); });
+          FILTRE.delete(edit.id); edit = null; dessiner("Étiquette supprimée.", "bon"); rendre();
+        } catch (er) { dessiner(er.message, "err"); }
+      };
+    }
+    dessiner();
+  }
+
+  /* ── Export .ics (fichier, au moment du clic) ─────────────────────────── */
+  function icsTexte(evs) {
+    const plie = l => { const o = []; let s = l; while (s.length > 74) { o.push(s.slice(0, 74)); s = " " + s.slice(74); } o.push(s); return o.join("\r\n"); };
+    const t = s => String(s || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+    const dt = s => s.replace(/[-:]/g, "") + (s.length > 10 ? "00" : "");
+    const FREQ = { quotidien: "FREQ=DAILY", hebdo: "FREQ=WEEKLY", bihebdo: "FREQ=WEEKLY;INTERVAL=2", mensuel: "FREQ=MONTHLY", annuel: "FREQ=YEARLY" };
+    const freq = e => e.repetition === "mensuel_jour" ? (d => "FREQ=MONTHLY;BYDAY=" + rang(d) + ["SU", "MO", "TU", "WE", "TH", "FR", "SA"][d.getDay()])(versDate(e.debut)) : FREQ[e.repetition];
+    const maint = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+    const l = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Pack mairies//Agenda mairie//FR", "CALSCALE:GREGORIAN", "X-WR-CALNAME:" + t("Agenda " + ((CONF.commune && CONF.commune.nom) || "mairie")), "X-WR-TIMEZONE:Europe/Paris"];
+    evs.forEach(e => {
+      if (e.supprime === "oui") return;
+      const jour = e.journee === "oui";
+      l.push("BEGIN:VEVENT", "UID:" + t(e.id) + "@agenda-mairie", "DTSTAMP:" + maint, "SUMMARY:" + t(e.titre));
+      if (jour) { l.push("DTSTART;VALUE=DATE:" + dt(e.debut.slice(0, 10)), "DTEND;VALUE=DATE:" + dt(iso(ajJ(versDate(e.fin || e.debut), 1)))); }
+      else { l.push("DTSTART;TZID=Europe/Paris:" + dt(e.debut.slice(0, 16)), "DTEND;TZID=Europe/Paris:" + dt((e.fin || e.debut).slice(0, 16))); }
+      if (e.lieu) l.push("LOCATION:" + t(e.lieu));
+      if (e.description) l.push("DESCRIPTION:" + t(e.description));
+      const cats = idsEtq(e).map(etq).filter(Boolean).map(x => t(x.nom)); if (cats.length) l.push("CATEGORIES:" + cats.join(","));
+      /* UNTIL : une date pour un événement à la journée, sinon un instant UTC (fin de journée à Paris). */
+      if (freq(e)) l.push("RRULE:" + freq(e) + (e.repetition_fin ? ";UNTIL=" + dt(e.repetition_fin) + (jour ? "" : "T225959Z") : ""));
+      String(e.exceptions || "").split(",").filter(Boolean).forEach(x => l.push(jour ? "EXDATE;VALUE=DATE:" + dt(x) : "EXDATE;TZID=Europe/Paris:" + dt(x + e.debut.slice(10, 16))));
+      l.push("END:VEVENT");
+    });
+    l.push("END:VCALENDAR");
+    return l.map(plie).join("\r\n") + "\r\n";
+  }
+  function telechargerIcs() {
+    const b = new Blob([icsTexte(DATA.evenements)], { type: "text/calendar;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b);
+    a.download = "agenda-" + String((CONF.commune && CONF.commune.nom) || "mairie").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-") + ".ics";
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  window.PAV_AGENDA_ICS = icsTexte; // pour les tests
+
+  /* ── Événements de l'interface ─────────────────────────────────────────── */
+  function bouger(sens) {
+    if (VUE === "mois") { REF = new Date(REF.getFullYear(), REF.getMonth() + sens, 1, 12); }
+    else if (VUE === "semaine") REF = ajJ(REF, 7 * sens);
+    else if (VUE === "jour") REF = ajJ(REF, sens);
+    else return;
+    charger(false);
+  }
+  $("b-prec").onclick = () => bouger(-1);
+  $("b-suiv").onclick = () => bouger(1);
+  $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };
+  $("b-menu").onclick = () => { if (SESSION) menu(); };
+  $("b-nouveau").onclick = () => formulaire(null, VUE === "jour" ? iso(REF) : null);
+  document.querySelectorAll(".vues button").forEach(b => b.onclick = () => { VUE = b.dataset.vue; ecrire("agenda-vue", VUE); charger(false); });
+  $("filtres").addEventListener("click", ev => {
+    const b = ev.target.closest("[data-filtre]"); if (!b) return;
+    const k = b.dataset.filtre; FILTRE.has(k) ? FILTRE.delete(k) : FILTRE.add(k); rendre();
+  });
+  $("vue").addEventListener("click", ev => {
+    const o = ev.target.closest("[data-occ]");
+    if (o) { ev.stopPropagation(); const x = trouverOcc(o.dataset.occ); if (x) detail(x); return; }
+    const a = ev.target.closest("[data-ajout]"); if (a) { formulaire(null, a.dataset.ajout); return; }
+    const j = ev.target.closest("[data-jourmois]"); if (j) { REF = versDate(j.dataset.jourmois); REF.setHours(12); VUE = "jour"; charger(false); }
+  });
+  $("code-ok").onclick = () => entrer($("code-in").value);
+  $("code-in").addEventListener("keydown", e => { if (e.key === "Enter") entrer($("code-in").value); });
+  addEventListener("hashchange", () => { const avant = lire("pav-agenda-code"); lireCodeAdresse(); const ap = lire("pav-agenda-code"); if (ap && ap !== avant) entrer(ap); });
+  /* Retour sur l'onglet : les autres utilisateurs ont peut-être ajouté des événements. */
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && SESSION) charger(true); });
+
+  /* ── Démarrage ─────────────────────────────────────────────────────────── */
+  (async function demarrer() {
+    lireCodeAdresse();
+    if (window.PAV_AGENDA_CONF) CONF = window.PAV_AGENDA_CONF;
+    else try { CONF = await fetch("config.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : {}); } catch { CONF = {}; }
+    window.PAV_AGENDA_CONF_LU = CONF; // lu par le serveur simulé (règles de la commune)
+    DEMO = /[?&#]demo\b/.test(location.href) || CONF.demo === true || (!endpoint() && typeof window.PAV_AGENDA_DEMO === "function");
+    if (DEMO) { $("demo").hidden = false; if (!lire("pav-agenda-code")) ecrire("pav-agenda-code", "DEMO-000001"); }
+    const nom = (CONF.commune && CONF.commune.nom) || "";
+    const titre = P("titre") || (nom ? "Agenda — " + nom : "Agenda mairie");
+    $("t-commune").textContent = titre;
+    document.title = P("titre") || (nom ? "Agenda " + nom : "Agenda mairie");
+    if (/^#[0-9a-f]{6}$/i.test(P("couleur") || "")) {
+      document.documentElement.style.setProperty("--brand", P("couleur"));
+      const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = P("couleur");
+    }
+    if (P("logo")) { const i = document.createElement("img"); i.src = P("logo"); i.alt = ""; i.className = "logo"; i.onerror = () => i.remove(); $("t-commune").parentNode.before(i); }
+    if (!VUES.includes(VUE)) VUE = matchMedia("(max-width: 640px)").matches ? (P("vue_mobile") || "liste") : (P("vue_bureau") || "mois");
+    if (!VUES.includes(VUE)) VUE = "mois";
+    const c = lire("pav-agenda-code");
+    if (c) entrer(c); else ecranCode();
+  })();
+})();
