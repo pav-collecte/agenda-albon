@@ -459,6 +459,7 @@
       + `<button type="button" class="btn" data-m="salles">${SESSION && SESSION.admin ? "Gérer les salles" : "Salles de la commune"}</button>`
       + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
       + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
+      + `<button type="button" class="btn" data-m="installer">Installer l'agenda sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`);
     const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
@@ -466,6 +467,7 @@
     box.querySelector('[data-m="etq"]').onclick = () => { f.fermer(); etiquettes(); };
     box.querySelector('[data-m="salles"]').onclick = () => { f.fermer(); sallesCommune(); };
     box.querySelector('[data-m="ics"]').onclick = () => { telechargerIcs(); };
+    box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
     box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-agenda-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisis un code d'accès pour revenir."); };
     box.querySelector('[data-m="abo"]').onclick = async () => {
       dire("Création du lien…");
@@ -651,6 +653,9 @@
     document.title = P("titre") || (nom ? "Agenda " + nom : "Agenda mairie");
     if (/^#[0-9a-f]{6}$/i.test(P("couleur") || "")) {
       document.documentElement.style.setProperty("--brand", P("couleur"));
+      /* Texte des boutons pleins : blanc sur une couleur foncée, foncé sur une couleur claire (lisible en mode clair comme sombre). */
+      const h = P("couleur").slice(1), lum = [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255).map(c => c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4));
+      document.documentElement.style.setProperty("--brand-ink", (.2126 * lum[0] + .7152 * lum[1] + .0722 * lum[2]) > .4 ? "#14201A" : "#FFFFFF");
       const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = P("couleur");
     }
     if (P("logo")) { const i = document.createElement("img"); i.src = P("logo"); i.alt = ""; i.className = "logo"; i.onerror = () => i.remove(); $("t-commune").parentNode.before(i); }
@@ -659,6 +664,47 @@
     const c = lire("pav-agenda-code");
     if (c) entrer(c); else ecranCode();
     surveillerVersion();
+    if ("serviceWorker" in navigator && !DEMO) navigator.serviceWorker.register("sw.js").catch(() => {});
+    INSTALL.demarrer();
+  })();
+
+  /* ── Installation sur l'écran d'accueil (téléphone) ou comme application (ordinateur), comme la collecte.
+     Chrome / Edge / Android : la fenêtre d'installation du système. iPhone : le geste à faire.
+     Proposée d'office tant que l'agenda n'est pas installé ; « Plus tard » : reproposé 3 jours après. */
+  const INSTALL = (() => {
+    const b = $("inst"), txt = $("inst-txt"), ok = $("inst-ok"), non = $("inst-non");
+    const installe = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const mobile = matchMedia("(max-width: 640px)").matches || /android|iphone|ipad/i.test(navigator.userAgent);
+    let invite = null;
+    const B = s => `<b style="display:inline">${s}</b>`;
+    function preparer(manuel) {
+      non.textContent = manuel ? "Fermer" : "Plus tard";
+      if (installe) { txt.innerHTML = "L'agenda est déjà installé sur cet appareil : ouvre-le depuis son icône."; ok.textContent = "J'ai compris"; }
+      else if (invite) { txt.textContent = mobile ? "Une icône sur l'écran d'accueil : l'agenda s'ouvre en plein écran, comme une vraie application." : "Une icône sur le bureau et dans le menu Démarrer : l'agenda s'ouvre dans sa propre fenêtre."; ok.textContent = "Installer"; }
+      else if (ios) { txt.innerHTML = "Touche " + B("Partager") + " (le carré avec une flèche ⬆️) en bas de Safari, puis " + B("« Sur l'écran d'accueil »") + ". Garde ton code : il te sera redemandé une fois."; ok.textContent = "J'ai compris"; }
+      else { txt.innerHTML = mobile ? "Ouvre le menu du navigateur (" + B("⋮") + ") puis " + B("« Ajouter à l'écran d'accueil »") + " ou " + B("« Installer l'application »") + "."
+        : "Dans Chrome ou Edge : l'icône " + B("Installer") + " à droite de la barre d'adresse, ou le menu " + B("⋮") + " → " + B("« Caster, enregistrer et partager » → « Installer la page en tant qu'application »") + "."; ok.textContent = "J'ai compris"; }
+    }
+    function ouvrir(manuel) { preparer(manuel); b.hidden = false; }
+    function demarrer() {
+      if (DEMO) return;
+      addEventListener("beforeinstallprompt", e => {
+        e.preventDefault(); invite = e;
+        if (!b.hidden) preparer(non.textContent === "Fermer");
+        else if (!installe && Date.now() - (Number(lire("agenda-install-plus-tard")) || 0) > 3 * 864e5) setTimeout(() => { if (SESSION) ouvrir(false); }, 3000);
+      });
+      addEventListener("appinstalled", () => { b.hidden = true; invite = null; });
+      ok.onclick = () => {
+        if (!invite || installe) { b.hidden = true; return; }
+        invite.prompt();
+        (invite.userChoice || Promise.resolve({})).then(c => { b.hidden = true; invite = null; if (!c || c.outcome !== "accepted") ecrire("agenda-install-plus-tard", String(Date.now())); });
+      };
+      non.onclick = () => { b.hidden = true; if (non.textContent !== "Fermer") ecrire("agenda-install-plus-tard", String(Date.now())); };
+      /* iPhone : pas de fenêtre système, le mode d'emploi s'affiche une fois connecté. */
+      if (ios && !installe && Date.now() - (Number(lire("agenda-install-plus-tard")) || 0) > 3 * 864e5) setTimeout(() => { if (SESSION) ouvrir(false); }, 6000);
+    }
+    return { ouvrir, demarrer };
   })();
 
   /* ── Nouvelle version (version.json, écrit à chaque diffusion) : bandeau « Mettre à jour », comme la collecte.

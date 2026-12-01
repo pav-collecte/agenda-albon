@@ -91,8 +91,18 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .jour-t { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .jour-t b { font: 600 1.02rem var(--font-label); }
 .jour-t .btn { margin-left: auto; padding: 4px 10px; font-size: .82rem; }
+/* Semaine : colonnes étroites, le bouton d'ajout se réduit à « + » pour ne pas couvrir le nom du jour. */
+.sem .jour-t { align-items: flex-start; }
+.sem .jour-t .btn { flex: none; width: 28px; height: 28px; padding: 0; font-size: 0; display: inline-flex; align-items: center; justify-content: center; }
+.sem .jour-t .btn::before { content: "+"; font-size: 1.1rem; font-weight: 700; }
 .vide { color: var(--muted); font-size: .9rem; margin: 2px 0; }
 .prochains { margin-top: 14px; }
+.inst { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 40; max-width: 460px; margin: 0 auto; display: flex; gap: 12px; align-items: flex-start;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 26px rgba(0,0,0,.25); }
+.inst[hidden] { display: none; }
+.inst img { width: 48px; height: 48px; border-radius: 10px; flex: none; }
+.inst b { display: block; margin-bottom: 2px; } .inst span { font-size: .9rem; color: var(--muted); }
+.inst-a { display: flex; gap: 8px; margin-top: 8px; } .inst-a .btn { flex: 1; }
 .maj { position: fixed; left: 0; right: 0; top: 0; z-index: 95; background: #C9752B; color: #fff; padding: 12px 16px; font: 700 16px system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.25); display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; text-align: center; }
 .maj button { border: 0; border-radius: 10px; padding: 9px 16px; font: 800 15px system-ui, sans-serif; background: #fff; color: #1F3A2E; cursor: pointer; }
 .mois .j .n, .mois .j .plus { cursor: zoom-in; }
@@ -187,6 +197,11 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
   <div class="filtres" id="filtres"></div>
   <main id="vue" aria-live="polite"></main>
   <button type="button" class="fab" id="b-nouveau">+ Événement</button>
+<div class="inst" id="inst" role="dialog" aria-labelledby="inst-b" hidden>
+  <img src="icon-192.png" alt="" onerror="this.remove()">
+  <div><b id="inst-b">Installer l'agenda</b><span id="inst-txt"></span>
+    <div class="inst-a"><button type="button" class="btn prim" id="inst-ok">Installer</button><button type="button" class="btn" id="inst-non">Plus tard</button></div></div>
+</div>
 </section>
 
 <script>
