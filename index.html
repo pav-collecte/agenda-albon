@@ -153,6 +153,13 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .ligne .c small.par { color: var(--muted); font-size: .74rem; opacity: .8; }
 .par-detail { color: var(--muted); font-size: .76rem; opacity: .85; margin: 10px 0 0; }
 .ajout-agenda { margin-top: 12px; }
+.abo { border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; background: var(--surface); }
+.abo summary { cursor: pointer; padding: 11px 12px; font-weight: 600; list-style: none; }
+.abo summary::-webkit-details-marker { display: none; }
+.abo summary::after { content: "▾"; float: right; color: var(--muted); } .abo[open] summary::after { content: "▴"; }
+.abo-c { padding: 0 12px 10px; font-size: .9rem; }
+.abo-c > .btn { display: block; text-align: center; text-decoration: none; color: var(--ink); padding: 10px; font-weight: 600; }
+.abo-c ol { margin: 8px 0 6px 18px; padding: 0; } .abo-c li { margin: 4px 0; } .abo-c .k { font-size: .8rem; color: var(--muted); }
 .ajout-agenda summary { cursor: pointer; color: var(--muted); font-size: .86rem; list-style: none; display: inline-block; padding: 4px 0; }
 .ajout-agenda summary::-webkit-details-marker { display: none; }
 .ajout-agenda summary::after { content: " ▾"; } .ajout-agenda[open] summary::after { content: " ▴"; }

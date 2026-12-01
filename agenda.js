@@ -512,11 +512,45 @@
       dire("Création du lien…");
       try {
         const j = await api("ics-lien");
-        box.querySelector(".actions").insertAdjacentHTML("beforebegin",
-          `<div class="champ"><span>Ton lien d'abonnement personnel (lecture seule)</span><input type="text" readonly value="${esc(j.url)}" onclick="this.select()">`
-          + `<span class="k" style="font-weight:400;color:var(--muted);font-size:.84rem">Google Agenda : « Autres agendas » → « + » → « À partir de l'URL », puis colle ce lien. Il est personnel : ne le partage pas.</span></div>`);
-        dire("");
+        f.fermer(); abonnement(j.url);
       } catch (er) { dire(er.message, "err"); }
+    };
+  }
+  /* Abonnement : le lien personnel, un bouton Copier, et pour chaque agenda la façon la plus simple de l'ajouter
+     (liens directs quand l'agenda en propose, sinon les étapes). L'appli Google Agenda du téléphone ne sait pas
+     ajouter un agenda par adresse : on le fait une fois sur le site Google Agenda, puis on l'active dans l'appli. */
+  function abonnement(url) {
+    const f = fenetre(""), box = f.querySelector(".fen");
+    const webcal = url.replace(/^https?:/, "webcal:");
+    const nom = "Agenda " + ((CONF.commune && CONF.commune.nom) || "mairie");
+    const google = "https://calendar.google.com/calendar/r?cid=" + encodeURIComponent(webcal);
+    const outlook = h => "https://outlook." + h + "/calendar/0/addfromweb?url=" + encodeURIComponent(url) + "&name=" + encodeURIComponent(nom);
+    const ios = /iphone|ipad|ipod|macintosh/i.test(navigator.userAgent), android = /android/i.test(navigator.userAgent);
+    const bloc = (id, titre, ouvert, corps) => `<details class="abo"${ouvert ? " open" : ""} data-abo="${id}"><summary>${titre}</summary><div class="abo-c">${corps}</div></details>`;
+    box.innerHTML = `<h2>S'abonner à l'agenda</h2>`
+      + `<p class="sous">L'agenda de la mairie s'affiche dans ton agenda habituel, à côté des tiens, et se met à jour tout seul (en lecture seule : on crée et on modifie toujours ici).</p>`
+      + `<div class="champ"><span>Ton lien personnel — ne le partage pas</span><div style="display:flex;gap:6px"><input type="text" readonly value="${esc(url)}" id="abo-url" style="flex:1;min-width:0"><button type="button" class="btn prim" data-abo-c="1">Copier</button></div></div>`
+      + bloc("google", "Google Agenda", android || (!ios && !android),
+          `<a class="btn" href="${esc(google)}" target="_blank" rel="noopener">Ajouter à Google Agenda</a>`
+          + `<ol><li>Le bouton ouvre Google Agenda <b>dans le navigateur</b> (l'appli Google Agenda du téléphone ne sait pas ajouter un agenda par lien). Connecte-toi à ton compte Google si besoin, puis valide « Ajouter ».</li>`
+          + `<li>Si le bouton ne marche pas : sur un <b>ordinateur</b>, calendar.google.com → à gauche « Autres agendas » <b>+</b> → « À partir de l'URL » → colle le lien.</li>`
+          + `<li>Sur le téléphone, dans l'appli Google Agenda : menu ☰ → <b>Paramètres</b> → touche le nouvel agenda → active <b>Synchronisation</b>. Il apparaît alors dans l'appli.</li></ol>`
+          + `<p class="k">Google relit l'agenda toutes les quelques heures : un changement peut mettre un moment à apparaître.</p>`)
+      + bloc("ios", "iPhone, iPad, Mac (Calendrier d'Apple)", ios,
+          `<a class="btn" href="${esc(webcal)}">S'abonner dans Calendrier</a>`
+          + `<ol><li>Touche le bouton, puis « S'abonner » et « Ajouter ».</li>`
+          + `<li>Sinon : <b>Réglages</b> → <b>Calendrier</b> → <b>Comptes</b> → Ajouter un compte → Autre → <b>Ajouter un calendrier avec abonnement</b> → colle le lien.</li></ol>`)
+      + bloc("outlook", "Outlook", false,
+          `<div class="aj-b"><a class="btn" href="${esc(outlook("live.com"))}" target="_blank" rel="noopener">Outlook.com (perso)</a><a class="btn" href="${esc(outlook("office.com"))}" target="_blank" rel="noopener">Outlook Microsoft 365 (pro)</a></div>`
+          + `<ol><li>Le bouton ouvre Outlook sur le web avec le lien déjà rempli : valide « Importer ».</li>`
+          + `<li>Sinon : Outlook sur le web → Calendrier → <b>Ajouter un calendrier</b> → <b>S'abonner à partir du web</b> → colle le lien.</li>`
+          + `<li>L'agenda apparaît ensuite aussi dans l'appli Outlook du téléphone.</li></ol>`)
+      + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-abo-f="1">Fermer</button></div>`;
+    const dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
+    box.querySelector("[data-abo-f]").onclick = f.fermer;
+    box.querySelector("[data-abo-c]").onclick = async () => {
+      try { await navigator.clipboard.writeText(url); dire("Lien copié.", "bon"); }
+      catch { const i = box.querySelector("#abo-url"); i.select(); dire("Lien sélectionné : copie-le (appui long → Copier)."); }
     };
   }
   function etiquettes() {
