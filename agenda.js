@@ -15,7 +15,7 @@
   const ecrire = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
 
   let CONF = {}, CODE = "", SESSION = null, DEMO = false;
-  let DATA = { evenements: [], etiquettes: [], groupes: [], utilisateurs: [] };
+  let DATA = { evenements: [], etiquettes: [], groupes: [], utilisateurs: [], salles: [] };
   let VUE = lire("agenda-vue") || ""; // sinon : réglage de la commune (config.json), au démarrage
   const VUES = ["mois", "semaine", "jour", "liste"];
   /* Paramètres de la commune (config.json, généré par n8n depuis Agenda_Parametres,
@@ -171,7 +171,7 @@
     if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
     try {
       const j = await api("lister", { du, au });
-      DATA = { evenements: j.evenements || [], etiquettes: j.etiquettes || [], groupes: j.groupes || [], utilisateurs: j.utilisateurs || [] };
+      DATA = { evenements: j.evenements || [], etiquettes: j.etiquettes || [], groupes: j.groupes || [], utilisateurs: j.utilisateurs || [], salles: j.salles || [] };
       CHARGE = { du, au };
       rendre();
     } catch (e) {
@@ -321,9 +321,9 @@
     };
   }
 
-  /* Lieux proposés : ceux réglés pour la commune, puis ceux déjà utilisés. */
+  /* Lieux proposés : les salles de la commune, ceux réglés pour la commune, puis ceux déjà utilisés. */
   function lieuxFrequents() {
-    const l = [].concat(P("lieux") || []);
+    const l = DATA.salles.map(s => s.nom).concat(P("lieux") || []);
     DATA.evenements.forEach(e => { if (e.lieu && e.supprime !== "oui") l.push(e.lieu); });
     return [...new Set(l.map(x => String(x).trim()).filter(Boolean))].slice(0, 30);
   }
@@ -443,6 +443,7 @@
   function menu() {
     const f = fenetre(`<h2>Agenda ${esc((CONF.commune && CONF.commune.nom) || "")}</h2><p class="sous">${esc(SESSION && SESSION.nom ? "Connecté : " + SESSION.nom : "")}</p>`
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="etq">Gérer les étiquettes</button>`
+      + `<button type="button" class="btn" data-m="salles">${SESSION && SESSION.admin ? "Gérer les salles" : "Salles de la commune"}</button>`
       + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
       + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
@@ -450,6 +451,7 @@
     const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
     box.querySelector('[data-m="fermer"]').onclick = f.fermer;
     box.querySelector('[data-m="etq"]').onclick = () => { f.fermer(); etiquettes(); };
+    box.querySelector('[data-m="salles"]').onclick = () => { f.fermer(); sallesCommune(); };
     box.querySelector('[data-m="ics"]').onclick = () => { telechargerIcs(); };
     box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-agenda-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisis un code d'accès pour revenir."); };
     box.querySelector('[data-m="abo"]').onclick = async () => {
@@ -499,6 +501,53 @@
           DATA.evenements.forEach(e => { e.etiquettes = idsEtq(e).filter(i => i !== edit.id).join(","); });
           FILTRE.delete(edit.id); edit = null; dessiner("Étiquette supprimée.", "bon"); rendre();
         } catch (er) { dessiner(er.message, "err"); }
+      };
+    }
+    dessiner();
+  }
+
+  /* ── Salles de la commune : ajout, modification et suppression par les administrateurs de l'agenda ── */
+  function sallesCommune() {
+    const f = fenetre(""), box = f.querySelector(".fen");
+    let edit = null;   // { id ("" = nouvelle), nom, description, confirmer }
+    function dessiner(msg, cl) {
+      const droit = !!(SESSION && SESSION.admin);
+      const form = () => `<div style="padding:8px 0;border-bottom:1px solid var(--soft)"><label class="champ"><span>Nom de la salle</span><input type="text" id="s-nom" maxlength="60" value="${esc(edit.nom)}" placeholder="ex. Salle des fêtes"></label>`
+        + `<label class="champ"><span>Description (facultatif)</span><input type="text" id="s-desc" maxlength="300" value="${esc(edit.description)}" placeholder="ex. rez-de-chaussée, accès PMR"></label>`
+        + (edit.confirmer
+          ? `<p style="margin:4px 0 8px">Supprimer la salle « ${esc(edit.nom)} » ? Les événements déjà prévus y gardent leur lieu.</p><div class="actions" style="margin-top:0"><button type="button" class="btn" data-s="garder">Garder</button><button type="button" class="btn dang" data-s="suppr-oui">Oui, supprimer</button></div></div>`
+          : `<div class="actions" style="margin-top:0">${edit.id ? `<button type="button" class="btn dang" data-s="suppr">Supprimer</button>` : ""}<button type="button" class="btn" data-s="annuler">Annuler</button><button type="button" class="btn prim" data-s="ok">${edit.id ? "Enregistrer" : "Ajouter la salle"}</button></div></div>`);
+      box.innerHTML = `<h2>Salles de la commune</h2><p class="sous">Proposées dans le champ « Lieu » des événements.${droit ? "" : " Seuls les administrateurs de l'agenda les ajoutent et les modifient."}</p>`
+        + DATA.salles.map(s => edit && edit.id === s.id ? form()
+          : `<div class="etq"><span>🏛 <b>${esc(s.nom)}</b>${s.description ? `<br><small style="color:var(--muted)">${esc(s.description)}</small>` : ""}</span>${droit ? `<button type="button" class="btn" data-sedit="${esc(s.id)}" style="padding:4px 10px;font-size:.82rem">Modifier</button>` : ""}</div>`).join("")
+        + (DATA.salles.length ? "" : `<p class="vide">Aucune salle pour l'instant.</p>`)
+        + (edit && !edit.id ? form() : "")
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div><div class="actions">`
+        + (droit && !edit ? `<button type="button" class="btn prim" data-s="nouv">+ Ajouter une salle</button>` : "")
+        + `<button type="button" class="btn" data-s="fermer">Fermer</button></div>`;
+      const q = s => box.querySelector(s), lire = () => { if (q("#s-nom")) { edit.nom = q("#s-nom").value; edit.description = q("#s-desc").value; } };
+      box.querySelectorAll("[data-sedit]").forEach(b => b.onclick = () => { const s = DATA.salles.find(x => x.id === b.dataset.sedit); edit = { id: s.id, nom: s.nom, description: s.description || "" }; dessiner(); });
+      q('[data-s="fermer"]').onclick = f.fermer;
+      const nv = q('[data-s="nouv"]'); if (nv) nv.onclick = () => { edit = { id: "", nom: "", description: "" }; dessiner(); q("#s-nom").focus(); };
+      const an = q('[data-s="annuler"]'); if (an) an.onclick = () => { edit = null; dessiner(); };
+      const sp = q('[data-s="suppr"]'); if (sp) sp.onclick = () => { lire(); edit.confirmer = true; dessiner(); };
+      const ga = q('[data-s="garder"]'); if (ga) ga.onclick = () => { edit.confirmer = false; dessiner(); };
+      const ok = q('[data-s="ok"]');
+      if (ok) ok.onclick = async () => {
+        lire(); edit.nom = edit.nom.trim(); if (!edit.nom) return dessiner("Donne un nom à la salle.", "err");
+        ok.disabled = true;
+        try {
+          const j = await api("salle", { id: edit.id, nom: edit.nom, description: edit.description.trim() });
+          const i = DATA.salles.findIndex(s => s.id === j.salle.id);
+          if (i >= 0) DATA.salles[i] = j.salle; else DATA.salles.push(j.salle);
+          DATA.salles.sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+          const neuve = !edit.id; edit = null; dessiner(neuve ? "Salle ajoutée." : "Salle enregistrée.", "bon");
+        } catch (er) { dessiner(er.message, "err"); }
+      };
+      const so = q('[data-s="suppr-oui"]');
+      if (so) so.onclick = async () => {
+        try { await api("salle", { id: edit.id, supprimer: true }); DATA.salles = DATA.salles.filter(s => s.id !== edit.id); edit = null; dessiner("Salle supprimée.", "bon"); }
+        catch (er) { dessiner(er.message, "err"); }
       };
     }
     dessiner();

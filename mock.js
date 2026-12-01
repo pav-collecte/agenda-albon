@@ -34,6 +34,7 @@
         { id: "u4", nom: "Sophie Bernard", fonction: "adjointe à l'urbanisme" }
       ],
       etiquettes: etq,
+      salles: [{ id: "salle-conseil", nom: "Salle du conseil", description: "1er étage de la mairie" }, { id: "salle-fetes", nom: "Salle des fêtes", description: "" }],
       evenements: [
         ev({ titre: "Conseil municipal", debut: iso(premierJeudi) + "T20:00", fin: iso(premierJeudi) + "T22:30", lieu: "Salle du conseil", etiquettes: "conseil", repetition: "mensuel_jour", participants: "u1,u2,u3,u4", description: "Ordre du jour envoyé 5 jours avant." }),
         ev({ titre: "Permanence des élus", debut: d(5, "09:30"), fin: d(5, "11:30"), lieu: "Mairie, bureau du maire", etiquettes: "permanence", repetition: "hebdo", auteur: "u3" }),
@@ -72,7 +73,7 @@
         const ev = D.evenements.filter(e => e.supprime !== "oui" && visible(e) && (
           (e.repetition && e.repetition !== "aucune") ? (e.debut.slice(0, 10) <= au && (!e.repetition_fin || e.repetition_fin >= du))
             : (e.debut.slice(0, 10) <= au && (e.fin || e.debut).slice(0, 10) >= du)));
-        return { ok: true, evenements: JSON.parse(JSON.stringify(ev)), etiquettes: D.etiquettes, groupes: D.groupes,
+        return { ok: true, evenements: JSON.parse(JSON.stringify(ev)), etiquettes: D.etiquettes, groupes: D.groupes, salles: D.salles || [],
           utilisateurs: D.utilisateurs.map(u => ({ id: u.id, nom: u.nom, fonction: u.fonction })) };
       }
       case "enregistrer": {
@@ -95,6 +96,17 @@
         else e.supprime = "oui";
         e.modifie_par = moi.id; e.modifie_le = new Date().toISOString();
         sauver(D); return { ok: true };
+      }
+      case "salle": {
+        if (moi.agenda !== "admin") return { ok: false, motif: "Seuls les administrateurs de l'agenda gèrent les salles." };
+        D.salles = D.salles || [];
+        const ex = corps.id && D.salles.find(x => x.id === corps.id);
+        if (corps.id && !ex) return { ok: false, motif: "Salle introuvable." };
+        if (corps.supprimer) { D.salles = D.salles.filter(x => x.id !== corps.id); sauver(D); return { ok: true }; }
+        const nom = String(corps.nom || "").trim(); if (!nom) return { ok: false, motif: "Nom de salle manquant." };
+        if (D.salles.some(x => x.id !== corps.id && x.nom.toLowerCase() === nom.toLowerCase())) return { ok: false, motif: "Cette salle existe déjà." };
+        let s = ex; if (s) { s.nom = nom; s.description = corps.description || ""; } else { s = { id: id("salle"), nom, description: corps.description || "" }; D.salles.push(s); }
+        sauver(D); return { ok: true, salle: s };
       }
       case "etiquette": {
         const regle = ((window.PAV_AGENDA_CONF_LU || {}).agenda || {}).etiquettes_creation;
