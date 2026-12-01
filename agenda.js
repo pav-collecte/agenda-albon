@@ -711,7 +711,10 @@
        ailleurs dans la case, nouvel événement ce jour-là, et on reste sur le mois. */
     const j = ev.target.closest("[data-jourmois]");
     if (j) {
-      if (ev.target.closest(".n, .plus") || matchMedia("(max-width: 640px)").matches) { REF = versDate(j.dataset.jourmois); REF.setHours(12); VUE = "jour"; charger(false); }
+      /* Téléphone : case vide = nouvel événement ce jour-là ; case avec des événements = vue Jour (les barres de couleur
+         sont trop fines pour être touchées une à une). */
+      const tel = matchMedia("(max-width: 640px)").matches;
+      if (ev.target.closest(".n, .plus") || (tel && j.querySelector(".ev"))) { REF = versDate(j.dataset.jourmois); REF.setHours(12); VUE = "jour"; charger(false); }
       else formulaire(null, j.dataset.jourmois);
     }
   });
