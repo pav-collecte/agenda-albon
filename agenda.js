@@ -166,7 +166,10 @@
     const d = new Date(); d.setHours(0, 0, 0, 0); return [d, ajJ(d, 59)];
   }
   async function charger(force) {
-    const [a, b] = plage(), du = iso(ajJ(a, -31)), au = iso(ajJ(b, 31));
+    const [a, b] = plage(), auj = new Date();
+    let du = iso(ajJ(a, -31)), au = iso(ajJ(b, 31));
+    /* Vue mois : la liste « Prochains événements » a besoin des 30 jours qui viennent, quel que soit le mois affiché. */
+    if (VUE === "mois") { if (iso(auj) < du) du = iso(auj); if (iso(ajJ(auj, 31)) > au) au = iso(ajJ(auj, 31)); }
     rendre(); // affichage immédiat avec ce qu'on a
     if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
     try {
@@ -229,6 +232,16 @@
       + `<button type="button" class="btn" data-ajout="${j}">+ Ajouter</button></div>`
       + (l.length ? l.map(o => ligne(o, j)).join("") : '<p class="vide">—</p>') + `</div>`;
   }
+  /* Sous la vue mois : les prochains événements (à partir de maintenant, 30 jours, 8 au plus), comme dans la console. */
+  function prochains() {
+    const maint = new Date(), occ = visibles(iso(maint), iso(ajJ(maint, 30)))
+      .filter(o => (o.e.journee === "oui" ? iso(o.fin) >= iso(maint) : o.fin >= maint))
+      .sort((x, y) => x.debut - y.debut).slice(0, 8);
+    const quand = o => { const d = fr(o.debut, { weekday: "short", day: "numeric", month: "short" }); return maj(d) + (o.e.journee === "oui" ? "" : " · " + heure(o.debut)); };
+    return `<section class="jour prochains"><div class="jour-t"><b>Prochains événements</b><button type="button" class="btn" data-vueliste="1">Tout voir</button></div>`
+      + (occ.length ? occ.map(o => ligne(o, iso(o.debut)).replace(/<span class="h">[^<]*<\/span>/, `<span class="h">${esc(quand(o))}</span>`)).join("")
+        : '<p class="vide">Rien de prévu dans les 30 prochains jours.</p>') + `</section>`;
+  }
   function rendre() {
     document.querySelectorAll(".vues button").forEach(b => b.classList.toggle("on", b.dataset.vue === VUE));
     rendreFiltres();
@@ -243,7 +256,7 @@
           + l.slice(0, 3).map(o => `<button type="button" class="ev" data-occ="${esc(o.cle)}" style="--c:${esc(couleur(o.e))}" title="${esc(o.e.titre)}">${o.e.journee === "oui" || iso(o.debut) !== j ? "" : `<b>${heure(o.debut)}</b>`}${esc(o.e.titre)}</button>`).join("")
           + (l.length > 3 ? `<span class="plus">+${l.length - 3}</span>` : "") + `</div>`;
       }
-      v.innerHTML = `<div class="mois">${h}</div>`;
+      v.innerHTML = `<div class="mois">${h}</div>` + prochains();
     } else if (VUE === "semaine") {
       $("periode").textContent = "Semaine du " + fr(a, { day: "numeric", month: "long" });
       let h = ""; for (let i = 0; i < 7; i++) { const d = ajJ(a, i); h += blocJour(d, pj.get(iso(d))); }
@@ -608,6 +621,7 @@
   $("vue").addEventListener("click", ev => {
     const o = ev.target.closest("[data-occ]");
     if (o) { ev.stopPropagation(); const x = trouverOcc(o.dataset.occ); if (x) detail(x); return; }
+    if (ev.target.closest("[data-vueliste]")) { VUE = "liste"; charger(false); return; }
     const a = ev.target.closest("[data-ajout]"); if (a) { formulaire(null, a.dataset.ajout); return; }
     const j = ev.target.closest("[data-jourmois]"); if (j) { REF = versDate(j.dataset.jourmois); REF.setHours(12); VUE = "jour"; charger(false); }
   });

@@ -92,6 +92,9 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .jour-t b { font: 600 1.02rem var(--font-label); }
 .jour-t .btn { margin-left: auto; padding: 4px 10px; font-size: .82rem; }
 .vide { color: var(--muted); font-size: .9rem; margin: 2px 0; }
+.prochains { margin-top: 14px; }
+.prochains .ligne { grid-template-columns: 150px 1fr; }
+@media (max-width: 600px) { .prochains .ligne { grid-template-columns: 1fr; gap: 2px; } }
 .ligne { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: start; width: 100%; text-align: left; appearance: none; border: 0; background: transparent; padding: 7px 4px; border-top: 1px solid var(--soft); border-radius: 6px; }
 .ligne:first-of-type { border-top: 0; }
 .ligne:hover { background: var(--soft); }
