@@ -164,7 +164,7 @@
       iosEcranAccueil();
       $("code-msg").textContent = "";
       $("ecran-code").hidden = true; $("ecran-agenda").hidden = false; $("b-auj").hidden = false;
-      $("t-qui").textContent = SESSION.nom ? "Connecté : " + SESSION.nom : "";
+      $("t-qui").textContent = SESSION.id === "admin" ? "Connecté : administrateur commun (console)" : SESSION.nom ? "Connecté : " + SESSION.nom : "";
       CHARGE = { du: "", au: "" };
       await charger(true);
     } catch (e) {
@@ -507,6 +507,8 @@
     box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
     box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-agenda-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisis un code d'accès pour revenir."); };
     box.querySelector('[data-m="abo"]').onclick = async () => {
+      /* Code administrateur commun (bouton « Agenda 🔑 » de la console) : il n'appartient à personne, donc pas d'abonnement. */
+      if (SESSION && SESSION.id === "admin") return dire("Tu es connecté avec le code administrateur commun (bouton « Agenda 🔑 » de la console). L'abonnement est propre à chaque personne : connecte-toi avec ton code agent (menu ☰ → « Mon code d'accès et mon QR code » → Changer de code), puis recommence.", "err");
       dire("Création du lien…");
       try {
         const j = await api("ics-lien");
