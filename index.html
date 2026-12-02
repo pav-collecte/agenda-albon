@@ -257,6 +257,8 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
     ["mock.js", "agenda.js"].forEach(function (f) {
       var s = document.createElement("script"); s.src = f + "?v=" + encodeURIComponent(v); s.async = false; document.body.appendChild(s);
     });
+    /* Onglet « Aide et avis » (même module que l'appli de collecte). */
+    var av = document.createElement("script"); av.src = "avis.js?v=" + encodeURIComponent(v); av.dataset.page = "agenda"; av.defer = true; document.body.appendChild(av);
   }
   fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : {}; })
     .then(function (j) { charger(j && j.version || Date.now()); }, function () { charger(Date.now()); });
