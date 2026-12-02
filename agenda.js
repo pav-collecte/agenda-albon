@@ -235,7 +235,7 @@
   function ligne(o, jour) {
     const e = o.e, tags = idsEtq(e).map(etq).filter(Boolean);
     return `<button type="button" class="ligne" data-occ="${esc(o.cle)}" style="--c:${esc(couleur(e))}">`
-      + `<span class="h">${esc(libHoraire(o, jour))}</span><span class="c"><b>${esc(e.titre)}${e.repetition && e.repetition !== "aucune" ? " ↻" : ""}${pjListe(e).length ? ' <span class="pj-ind" title="Pièces jointes">📎</span>' : ""}</b>`
+      + `<span class="h">${esc(libHoraire(o, jour))}</span><span class="c"><b>${esc(e.titre)}${e.repetition && e.repetition !== "aucune" ? " ↻" : ""}${pjListe(e).length ? ' <span class="pj-ind" title="Pièces jointes">📎</span>' : ""}${e.lien ? ' <span class="pj-ind" title="Lien">🔗</span>' : ""}${e.prive === "oui" ? ' <span class="pj-ind" title="Privé">🔒</span>' : ""}</b>`
       + (e.lieu ? `<small>📍 ${esc(e.lieu)}</small>` : "")
       + (e.auteur ? `<small class="par">par ${esc(nomUtil(e.auteur))}</small>` : "")
       + (tags.length ? `<span class="tags">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</span>` : "")
@@ -293,6 +293,13 @@
   }
 
   /* ── Fenêtres ──────────────────────────────────────────────────────────── */
+  /* Texte avec adresses web cliquables (échappé d'abord, puis liens https://, www., e-mails). */
+  function avecLiens(t) {
+    return esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|(\bwww\.[^\s<]+[^\s<.,;:!?)\]'"])|([\w.+-]+@[\w-]+\.[\w.-]+\w)/g, (m, u, w, mail) =>
+      mail ? `<a href="mailto:${mail}">${mail}</a>` : `<a href="${u || "https://" + w}" target="_blank" rel="noopener">${m}</a>`);
+  }
+  const libLien = u => { try { const x = new URL(u); return /meet\.google|zoom\.us|teams\.(microsoft|live)|webex|jitsi|whereby/i.test(x.hostname) ? "🎥 Rejoindre la visio" : "🔗 " + x.hostname.replace(/^www\./, ""); } catch { return "🔗 Ouvrir le lien"; } };
+
   /* ── Pièces jointes ─────────────────────────────────────────────────────── */
   const PJ_EXT = ["jpg", "jpeg", "png", "gif", "webp", "heic", "pdf", "doc", "docx", "odt", "rtf", "txt", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp"];
   const PJ_ACCEPT = "image/*,.pdf,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.odp";
@@ -358,13 +365,15 @@
     const grp = String(e.groupes || "").split(",").filter(Boolean).map(g => (DATA.groupes.find(x => x.id === g) || {}).nom || g);
     const part = String(e.participants || "").split(",").filter(Boolean).map(nomUtil);
     const serie = e.repetition && e.repetition !== "aucune";
-    const f = fenetre(`<div class="detail"><h2>${esc(e.titre)}</h2><p class="sous">${esc(quand)}</p>`
+    const f = fenetre(`<div class="detail"><h2>${e.prive === "oui" ? '<span title="Privé">🔒 </span>' : ""}${esc(e.titre)}</h2><p class="sous">${esc(quand)}</p>`
+      + (e.prive === "oui" ? `<p class="prive-note">Événement privé : visible seulement par ${esc(nomUtil(e.auteur) || "son créateur")}${part.length ? " et les participants" : ""}.</p>` : "")
+      + (e.lien ? `<p><a class="btn lien-ev" href="${esc(e.lien)}" target="_blank" rel="noopener">${esc(libLien(e.lien))}</a></p>` : "")
       + (serie ? `<p><span class="k">Répétition :</span> ${esc(libRepet(e.repetition, versDate(e.debut)))}${e.repetition_fin ? " jusqu'au " + esc(fr(versDate(e.repetition_fin), { day: "numeric", month: "long", year: "numeric" })) : ""}</p>` : "")
-      + (e.lieu ? `<p><span class="k">Lieu :</span> ${esc(e.lieu)}</p>` : "")
+      + (e.lieu ? `<p><span class="k">Lieu :</span> ${avecLiens(e.lieu)}</p>` : "")
       + (part.length ? `<p><span class="k">Participants :</span> ${esc(part.join(", "))}</p>` : "")
-      + (DATA.groupes.length > 1 && grp.length ? `<p><span class="k">Visible par :</span> ${esc(grp.join(", "))}</p>` : "")
+      + (e.prive !== "oui" && DATA.groupes.length > 1 && grp.length ? `<p><span class="k">Visible par :</span> ${esc(grp.join(", "))}</p>` : "")
       + (tags.length ? `<div class="choix" style="margin:8px 0">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</div>` : "")
-      + (e.description ? `<p style="white-space:pre-wrap;margin-top:10px">${esc(e.description)}</p>` : "")
+      + (e.description ? `<p class="notes" style="white-space:pre-wrap;margin-top:10px">${avecLiens(e.description)}</p>` : "")
       + (pjListe(e).length ? `<div class="pj-l"><span class="k">Pièces jointes :</span>${pjListe(e).map(p => `<button type="button" class="pj" data-pj="${esc(p.id)}"><span>${pjIcone(p)} ${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))}</small></button>`).join("")}</div>` : "")
       + `<details class="ajout-agenda"><summary>📅 Ajouter à mon agenda personnel</summary><div class="aj-b">`
       + `<a class="btn" href="${esc(lienGoogle(e, o))}" target="_blank" rel="noopener"><b class="g">G</b> Google Agenda</a>`
@@ -424,7 +433,8 @@
       grp: new Set(e ? String(e.groupes || "").split(",").filter(Boolean) : (SESSION.groupes.length ? SESSION.groupes : DATA.groupes.map(g => g.id)).slice(0, 1)),
       part: new Set(e ? String(e.participants || "").split(",").filter(Boolean) : []),
       rep: e ? e.repetition || "aucune" : "aucune", repFin: e ? e.repetition_fin || "" : "",
-      nouvEtq: null, pj: e ? pjListe(e) : [], envois: 0, apercus: {}
+      nouvEtq: null, pj: e ? pjListe(e) : [], envois: 0, apercus: {},
+      prive: e ? e.prive === "oui" : false, lien: e ? e.lien || "" : ""
     };
     if (neuf && !st.grp.size && DATA.groupes[0]) st.grp.add(DATA.groupes[0].id);
     const f = fenetre(""), box = f.querySelector(".fen");
@@ -446,10 +456,12 @@
           + `<div class="palette" style="margin:8px 0">${PALETTE.map(c => `<button type="button" data-coul="${c}" class="${st.nouvEtq.couleur === c ? "on" : ""}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join("")}</div>`
           + `<div class="actions" style="margin-top:4px"><button type="button" class="btn" data-netq="non">Annuler</button><button type="button" class="btn prim" data-netq="oui">Créer l'étiquette</button></div></div>` : "")
         + `</div>`
-        + (DATA.groupes.length > 1 ? `<div class="champ"><span>Visible par</span><div class="choix">${DATA.groupes.map(g => `<button type="button" class="chip${st.grp.has(g.id) ? " on" : ""}" data-grp="${esc(g.id)}" aria-pressed="${st.grp.has(g.id)}">${esc(g.nom)}</button>`).join("")}</div></div>` : "")
-        + (DATA.utilisateurs.length ? `<div class="champ"><span>Participants</span><div class="choix">${DATA.utilisateurs.map(u => `<button type="button" class="chip${st.part.has(u.id) ? " on" : ""}" data-part="${esc(u.id)}" aria-pressed="${st.part.has(u.id)}">${esc(u.nom)}${u.fonction ? " · " + esc(u.fonction) : ""}</button>`).join("")}</div></div>` : "")
+        + `<label class="case prive-case"><input type="checkbox" id="f-prive"${st.prive ? " checked" : ""}> 🔒 Privé : visible seulement par moi et les participants choisis</label>`
+        + (!st.prive && DATA.groupes.length > 1 ? `<div class="champ"><span>Visible par</span><div class="choix">${DATA.groupes.map(g => `<button type="button" class="chip${st.grp.has(g.id) ? " on" : ""}" data-grp="${esc(g.id)}" aria-pressed="${st.grp.has(g.id)}">${esc(g.nom)}</button>`).join("")}</div></div>` : "")
+        + (DATA.utilisateurs.length ? `<div class="champ"><span>Participants${st.prive ? " (ils seuls verront l'événement)" : ""}</span><div class="choix">${DATA.utilisateurs.map(u => `<button type="button" class="chip${st.part.has(u.id) ? " on" : ""}" data-part="${esc(u.id)}" aria-pressed="${st.part.has(u.id)}">${esc(u.nom)}${u.fonction ? " · " + esc(u.fonction) : ""}</button>`).join("")}</div></div>` : "")
         + `<div class="deux rep"><label class="champ"><span>Répétition</span><select id="f-rep">${REPET.map(r => `<option value="${r[0]}"${st.rep === r[0] ? " selected" : ""}>${esc(libRepet(r[0], versDate(st.dd)))}</option>`).join("")}</select></label>`
         + (st.rep !== "aucune" ? `<label class="champ"><span>Jusqu'au (facultatif)</span><input type="date" id="f-repfin" value="${esc(st.repFin)}"></label>` : "<span></span>") + `</div>`
+        + `<label class="champ"><span>Lien (visio, document, site…)</span><input type="url" id="f-lien" maxlength="500" inputmode="url" value="${esc(st.lien)}" placeholder="https://…"></label>`
         + `<label class="champ"><span>Notes</span><textarea id="f-desc" maxlength="2000" placeholder="Ordre du jour, documents à apporter…">${esc(st.description)}</textarea></label>`
         + `<div class="champ" id="f-pjs"><span>Pièces jointes</span><div class="pj-l">${st.pj.map((p, i) => `<div class="pj">${st.apercus[p.id] && /^image\//.test(p.type || "") ? `<img class="pj-mini" src="${st.apercus[p.id]}" alt="">` : ""}<button type="button" class="pj-voir" data-pjv="${i}" title="Voir l'aperçu"><span>${st.apercus[p.id] && /^image\//.test(p.type || "") ? "" : pjIcone(p) + " "}${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))} · aperçu</small></button><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")}`
         + (st.envois ? `<div class="pj envoi"><span>⏳ Envoi de ${st.envois} fichier${st.envois > 1 ? "s" : ""}…</span></div>` : "") + `</div>`
@@ -459,7 +471,7 @@
     }
     function lire() {
       const v = id => { const x = box.querySelector("#" + id); return x ? x.value : null; };
-      st.titre = v("f-titre"); st.lieu = v("f-lieu"); st.description = v("f-desc");
+      st.titre = v("f-titre"); st.lieu = v("f-lieu"); st.description = v("f-desc"); if (v("f-lien") != null) st.lien = v("f-lien");
       st.dd = v("f-dd") || st.dd; st.df = v("f-df") || st.df;
       if (v("f-hd") != null) st.hd = v("f-hd") || st.hd; if (v("f-hf") != null) st.hf = v("f-hf") || st.hf;
       if (v("f-repfin") != null) st.repFin = v("f-repfin");
@@ -468,6 +480,7 @@
     const dire = (t, c) => { const m = box.querySelector(".msg"); if (m) { m.textContent = t; m.className = "msg " + (c || ""); if (t) m.scrollIntoView({ block: "nearest" }); } };
     function lier() {
       box.querySelector("#f-jour").onchange = ev => { lire(); st.journee = ev.target.checked; dessiner(); };
+      box.querySelector("#f-prive").onchange = ev => { lire(); st.prive = ev.target.checked; dessiner(); };
       box.querySelector("#f-rep").onchange = ev => { lire(); st.rep = ev.target.value; dessiner(); };
       /* Début déplacé : la fin suit, durée conservée. */
       const dd = box.querySelector("#f-dd"), hd = box.querySelector("#f-hd");
@@ -542,11 +555,14 @@
       if (!versDate(fin)) return manque(st.journee ? "#f-df" : (!st.df ? "#f-df" : "#f-hf"), st.journee || !st.df ? "Indique la date de fin." : "Indique l'heure de fin.");
       if (!versDate(debut)) return manque("#f-dd", "Date ou heure de début incomplète.");
       if (versDate(fin) < versDate(debut)) return manque(st.journee || st.df !== st.dd ? "#f-df" : "#f-hf", "La fin est avant le début.");
-      if (DATA.groupes.length > 1 && !st.grp.size) return manque("[data-grp]", "Choisis au moins un groupe qui verra l'événement.");
+      let lien = (st.lien || "").trim();
+      if (lien && !/^[a-z][a-z0-9+.-]*:/i.test(lien)) lien = "https://" + lien;
+      if (lien && !/^(https?:\/\/[^\s.]+\.[^\s]+|mailto:\S+|tel:\S+)$/i.test(lien)) return manque("#f-lien", "Lien invalide : collez une adresse comme https://…");
+      if (!st.prive && DATA.groupes.length > 1 && !st.grp.size) return manque("[data-grp]", "Choisis au moins un groupe qui verra l'événement.");
       if (st.rep !== "aucune" && st.repFin && st.repFin < st.dd) return manque("#f-repfin", "La date de fin de répétition est avant le début.");
       if (st.envois) return dire("Attends la fin de l'envoi des pièces jointes.", "err");
       const ev = {
-        pj: st.pj,
+        pj: st.pj, prive: st.prive ? "oui" : "non", lien,
         id: e ? e.id : "", titre, debut, fin, journee: st.journee ? "oui" : "non", lieu: (st.lieu || "").trim(), description: (st.description || "").trim(),
         etiquettes: [...st.etq].join(","), groupes: [...st.grp].join(","), participants: [...st.part].join(","),
         repetition: st.rep, repetition_fin: st.rep !== "aucune" ? st.repFin || "" : "", exceptions: e ? e.exceptions || "" : ""
@@ -782,7 +798,8 @@
       if (jour) { l.push("DTSTART;VALUE=DATE:" + dt(e.debut.slice(0, 10)), "DTEND;VALUE=DATE:" + dt(iso(ajJ(versDate(e.fin || e.debut), 1)))); }
       else { l.push("DTSTART;TZID=Europe/Paris:" + dt(e.debut.slice(0, 16)), "DTEND;TZID=Europe/Paris:" + dt((e.fin || e.debut).slice(0, 16))); }
       if (e.lieu) l.push("LOCATION:" + t(e.lieu));
-      if (e.description) l.push("DESCRIPTION:" + t(e.description));
+      if (e.description || e.lien) l.push("DESCRIPTION:" + t([e.description, e.lien].filter(Boolean).join("\n")));
+      if (e.lien) l.push("URL:" + t(e.lien));
       const cats = idsEtq(e).map(etq).filter(Boolean).map(x => t(x.nom)); if (cats.length) l.push("CATEGORIES:" + cats.join(","));
       /* UNTIL : une date pour un événement à la journée, sinon un instant UTC (fin de journée à Paris). */
       if (freq(e)) l.push("RRULE:" + freq(e) + (e.repetition_fin ? ";UNTIL=" + dt(e.repetition_fin) + (jour ? "" : "T225959Z") : ""));
@@ -807,7 +824,7 @@
     const dates = jour ? dt(d0.slice(0, 10)) + "/" + dt(iso(ajJ(versDate(d1.slice(0, 10)), 1))) : dt(d0.slice(0, 16)) + "/" + dt(d1.slice(0, 16));
     const p = new URLSearchParams({ action: "TEMPLATE", text: e.titre || "", dates, ctz: "Europe/Paris" });
     if (e.lieu) p.set("location", e.lieu);
-    if (e.description) p.set("details", e.description);
+    if (e.description || e.lien) p.set("details", [e.description, e.lien].filter(Boolean).join("\n"));
     if (serie) {
       const ics = icsTexte([e]).split("\r\n"), r = ics.find(x => x.startsWith("RRULE:"));
       if (r) p.set("recur", r);
@@ -820,7 +837,7 @@
       startdt: jour ? iso(o.debut) : h(o.debut), enddt: jour ? iso(ajJ(o.fin, 1)) : h(o.fin) });
     if (jour) p.set("allday", "true");
     if (e.lieu) p.set("location", e.lieu);
-    if (e.description) p.set("body", e.description);
+    if (e.description || e.lien) p.set("body", [e.description, e.lien].filter(Boolean).join("\n"));
     return "https://outlook." + (type === "office" ? "office.com" : "live.com") + "/calendar/0/deeplink/compose?" + p.toString();
   }
   window.PAV_AGENDA_ICS = icsTexte; // pour les tests

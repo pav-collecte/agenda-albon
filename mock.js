@@ -62,7 +62,7 @@
     if (/^REFUS/.test(code)) throw refus("Ce code n'a pas accès à l'agenda : demande à la mairie de cocher « Agenda » sur ton accès.");
     const D = charger();
     const moi = D.utilisateurs.find(u => u.code === code) || D.utilisateurs[0];
-    const visible = e => String(e.groupes || "").split(",").some(g => ["mairie"].includes(g));
+    const visible = e => e.prive === "oui" ? (e.auteur === moi.id || String(e.participants || "").split(",").includes(moi.id)) : String(e.groupes || "").split(",").some(g => ["mairie"].includes(g));
     switch (corps.action) {
       case "session":
         return { ok: true, id: moi.id, nom: moi.nom, groupes: ["mairie"], admin: moi.agenda === "admin" };
