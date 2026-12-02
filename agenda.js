@@ -149,7 +149,7 @@
     } catch {}
   }
   function ecranCode(texte) {
-    $("ecran-agenda").hidden = true; $("ecran-code").hidden = false; $("b-auj").hidden = true;
+    $("ecran-agenda").hidden = true; $("ecran-code").hidden = false; $("b-auj").hidden = true; $("b-ajout").hidden = true;
     if (texte) $("code-texte").textContent = texte;
     $("code-in").value = ""; setTimeout(() => $("code-in").focus(), 50);
   }
@@ -163,7 +163,7 @@
       ecrire("pav-agenda-code", CODE);
       iosEcranAccueil();
       $("code-msg").textContent = "";
-      $("ecran-code").hidden = true; $("ecran-agenda").hidden = false; $("b-auj").hidden = false;
+      $("ecran-code").hidden = true; $("ecran-agenda").hidden = false; $("b-auj").hidden = false; $("b-ajout").hidden = false;
       $("t-qui").textContent = SESSION.id === "admin" ? "Connecté : administrateur commun (console)" : SESSION.nom ? "Connecté : " + SESSION.nom : "";
       CHARGE = { du: "", au: "" };
       await charger(true);
@@ -745,6 +745,7 @@
   $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };
   $("b-menu").onclick = () => { if (SESSION) menu(); };
   $("b-nouveau").onclick = () => formulaire(null, VUE === "jour" ? iso(REF) : null);
+  $("b-ajout").onclick = $("b-nouveau").onclick;
   document.querySelectorAll(".vues button").forEach(b => b.onclick = () => { VUE = b.dataset.vue; ecrire("agenda-vue", VUE); charger(false); });
   $("filtres").addEventListener("click", ev => {
     const b = ev.target.closest("[data-filtre]"); if (!b) return;
