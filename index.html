@@ -97,6 +97,8 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .sem .jour-t .btn::before { content: "+"; font-size: 1.1rem; font-weight: 700; }
 .vide { color: var(--muted); font-size: .9rem; margin: 2px 0; }
 .prochains { margin-top: 14px; }
+.a-corriger input, .a-corriger select, .a-corriger textarea, .a-corriger .choix, input.a-corriger { outline: 2px solid var(--alert); outline-offset: 1px; border-radius: 8px; }
+.a-corriger > span { color: var(--alert); }
 /* Ajouter un événement : toujours visible dans l'en-tête. Sur téléphone, « + » dans l'en-tête et le gros bouton rond en bas. */
 #b-ajout .plus-c { display: none; font-size: 1.3rem; line-height: 1; }
 @media (max-width: 640px) { .bar-in { flex-wrap: nowrap; gap: 6px; } .bar-in .titre { min-width: 0; flex: 1; } .bar-in .titre b, .bar-in .titre span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -152,6 +154,7 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .choix button.chip.on { background: color-mix(in srgb, var(--c, var(--brand)) 18%, var(--surface)); border-color: var(--c, var(--brand)); font-weight: 600; }
 .actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 /* Fiche d'événement : Annuler / Enregistrer restent collés en bas de la fenêtre, sans avoir à descendre. */
+.actions.colle .msg:empty { display: none; }
 .actions.colle { position: sticky; bottom: -18px; margin: 16px -18px -18px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line); z-index: 2; }
 .actions .btn { flex: 1; padding: 11px; }
 .msg { min-height: 1.2em; font-size: .9rem; margin-top: 8px; }

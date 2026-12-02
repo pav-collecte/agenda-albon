@@ -406,8 +406,7 @@
         + `<div class="deux rep"><label class="champ"><span>Répétition</span><select id="f-rep">${REPET.map(r => `<option value="${r[0]}"${st.rep === r[0] ? " selected" : ""}>${esc(libRepet(r[0], versDate(st.dd)))}</option>`).join("")}</select></label>`
         + (st.rep !== "aucune" ? `<label class="champ"><span>Jusqu'au (facultatif)</span><input type="date" id="f-repfin" value="${esc(st.repFin)}"></label>` : "<span></span>") + `</div>`
         + `<label class="champ"><span>Notes</span><textarea id="f-desc" maxlength="2000" placeholder="Ordre du jour, documents à apporter…">${esc(st.description)}</textarea></label>`
-        + `<div class="msg" aria-live="polite"></div>`
-        + `<div class="actions colle"><button type="button" class="btn" data-a="annuler">Annuler</button><button type="button" class="btn prim" data-a="ok">${neuf ? "Ajouter" : "Enregistrer"}</button></div>`;
+        + `<div class="actions colle"><div class="msg" aria-live="polite" style="flex-basis:100%;margin:0"></div><button type="button" class="btn" data-a="annuler">Annuler</button><button type="button" class="btn prim" data-a="ok">${neuf ? "Ajouter" : "Enregistrer"}</button></div>`;
       lier();
     }
     function lire() {
@@ -452,13 +451,25 @@
     }
     async function enregistrer() {
       lire();
+      /* Champ manquant ou faux : message, et on se place dessus (défilement, encadré rouge, curseur). */
+      const manque = (sel, t) => {
+        dire(t, "err");
+        const el = box.querySelector(sel); if (!el) return;
+        const cadre = el.closest(".champ") || el;
+        cadre.classList.add("a-corriger"); setTimeout(() => cadre.classList.remove("a-corriger"), 2500);
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        setTimeout(() => { try { el.focus({ preventScroll: true }); } catch {} }, 250);
+      };
       const titre = (st.titre || "").trim();
-      if (!titre) return dire("Donne un titre à l'événement.", "err");
+      if (!titre) return manque("#f-titre", "Donne un titre à l'événement.");
       const debut = st.journee ? st.dd : st.dd + "T" + st.hd, fin = st.journee ? (st.df || st.dd) : st.df + "T" + st.hf;
-      if (!versDate(debut) || !versDate(fin)) return dire("Date ou heure incomplète.", "err");
-      if (versDate(fin) < versDate(debut)) return dire("La fin est avant le début.", "err");
-      if (DATA.groupes.length > 1 && !st.grp.size) return dire("Choisis au moins un groupe qui verra l'événement.", "err");
-      if (st.rep !== "aucune" && st.repFin && st.repFin < st.dd) return dire("La date de fin de répétition est avant le début.", "err");
+      if (!st.dd || !versDate(st.dd)) return manque("#f-dd", "Indique la date de début.");
+      if (!st.journee && !st.hd) return manque("#f-hd", "Indique l'heure de début.");
+      if (!versDate(fin)) return manque(st.journee ? "#f-df" : (!st.df ? "#f-df" : "#f-hf"), st.journee || !st.df ? "Indique la date de fin." : "Indique l'heure de fin.");
+      if (!versDate(debut)) return manque("#f-dd", "Date ou heure de début incomplète.");
+      if (versDate(fin) < versDate(debut)) return manque(st.journee || st.df !== st.dd ? "#f-df" : "#f-hf", "La fin est avant le début.");
+      if (DATA.groupes.length > 1 && !st.grp.size) return manque("[data-grp]", "Choisis au moins un groupe qui verra l'événement.");
+      if (st.rep !== "aucune" && st.repFin && st.repFin < st.dd) return manque("#f-repfin", "La date de fin de répétition est avant le début.");
       const ev = {
         id: e ? e.id : "", titre, debut, fin, journee: st.journee ? "oui" : "non", lieu: (st.lieu || "").trim(), description: (st.description || "").trim(),
         etiquettes: [...st.etq].join(","), groupes: [...st.grp].join(","), participants: [...st.part].join(","),
