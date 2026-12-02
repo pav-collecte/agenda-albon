@@ -496,12 +496,18 @@
       + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
       + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
       + `<button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
+      + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-agenda-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
       + `<button type="button" class="btn" data-m="installer">Installer l'agenda sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
       + `<p class="par-detail" style="text-align:center">Version ${esc(VERSION || "—")} · <a href="#" data-m="verif" style="color:inherit">vérifier les mises à jour</a></p>`);
     const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
     box.querySelector('[data-m="fermer"]').onclick = f.fermer;
+    box.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => {
+      const t = b.dataset.theme; ecrire("pav-agenda-theme", t);
+      if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
+      box.querySelectorAll("[data-theme]").forEach(x => x.classList.toggle("on", x === b));
+    });
     box.querySelector('[data-m="verif"]').onclick = async ev => {
       ev.preventDefault(); dire("Vérification…");
       const v = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => j && j.version).catch(() => null);
@@ -801,7 +807,6 @@
       /* Texte des boutons pleins : blanc sur une couleur foncée, foncé sur une couleur claire (lisible en mode clair comme sombre). */
       const h = P("couleur").slice(1), lum = [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255).map(c => c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4));
       document.documentElement.style.setProperty("--brand-ink", (.2126 * lum[0] + .7152 * lum[1] + .0722 * lum[2]) > .4 ? "#14201A" : "#FFFFFF");
-      const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = P("couleur");
     }
     if (P("logo")) { const i = document.createElement("img"); i.src = P("logo"); i.alt = ""; i.className = "logo"; i.onerror = () => i.remove(); $("t-commune").parentNode.before(i); }
     if (!VUES.includes(VUE)) VUE = matchMedia("(max-width: 640px)").matches ? (P("vue_mobile") || "liste") : (P("vue_bureau") || "mois");
