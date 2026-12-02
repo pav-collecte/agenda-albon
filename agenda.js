@@ -407,7 +407,7 @@
         + (st.rep !== "aucune" ? `<label class="champ"><span>Jusqu'au (facultatif)</span><input type="date" id="f-repfin" value="${esc(st.repFin)}"></label>` : "<span></span>") + `</div>`
         + `<label class="champ"><span>Notes</span><textarea id="f-desc" maxlength="2000" placeholder="Ordre du jour, documents à apporter…">${esc(st.description)}</textarea></label>`
         + `<div class="msg" aria-live="polite"></div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="annuler">Annuler</button><button type="button" class="btn prim" data-a="ok">${neuf ? "Ajouter" : "Enregistrer"}</button></div>`;
+        + `<div class="actions colle"><button type="button" class="btn" data-a="annuler">Annuler</button><button type="button" class="btn prim" data-a="ok">${neuf ? "Ajouter" : "Enregistrer"}</button></div>`;
       lier();
     }
     function lire() {
