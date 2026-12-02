@@ -177,6 +177,17 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .ligne .c small.par { color: var(--muted); font-size: .74rem; opacity: .8; }
 .par-detail { color: var(--muted); font-size: .76rem; opacity: .85; margin: 10px 0 0; }
 .ajout-agenda { margin-top: 12px; }
+.pj-l { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; }
+.pj-l > .k { font-size: .86rem; }
+.pj { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; }
+button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
+.pj > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: .92rem; }
+.pj small { color: var(--muted); font-size: .78rem; flex: none; }
+.pj.envoi { border-style: dashed; color: var(--muted); }
+.pj-x { flex: none; border: 0; background: none; color: var(--muted); font-size: 1.05rem; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.pj-x:hover { color: var(--alert); background: var(--soft); }
+.pj-aj { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin-top: 2px; }
+.pj-ind { font-size: .85em; }
 .abo { border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; background: var(--surface); }
 .abo summary { cursor: pointer; padding: 11px 12px; font-weight: 600; list-style: none; }
 .abo summary::-webkit-details-marker { display: none; }

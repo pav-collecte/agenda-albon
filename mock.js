@@ -81,13 +81,27 @@
         if (!String(e.titre || "").trim()) return { ok: false, motif: "Titre manquant." };
         if (!e.debut) return { ok: false, motif: "Date de début manquante." };
         const maint = new Date().toISOString();
+        if (Array.isArray(e.pj)) e.pj = e.pj.length ? JSON.stringify(e.pj) : "";
         if (e.id) {
           const i = D.evenements.findIndex(x => x.id === e.id);
           if (i < 0 || D.evenements[i].supprime === "oui") return { ok: false, motif: "Cet événement a été supprimé entre-temps." };
+          if (e.pj === undefined) e.pj = D.evenements[i].pj || "";
           e.auteur = D.evenements[i].auteur; e.cree_le = D.evenements[i].cree_le; e.modifie_le = maint; e.modifie_par = moi.id; e.supprime = "non";
           D.evenements[i] = e;
         } else { e.id = id("ev"); e.auteur = moi.id; e.cree_le = maint; e.modifie_le = maint; e.modifie_par = moi.id; e.supprime = "non"; D.evenements.push(e); }
         sauver(D); return { ok: true, evenement: e };
+      }
+      /* Pièces jointes : gardées en mémoire seulement (perdues au rechargement de la démo). */
+      case "pj-ajouter": {
+        const sha = Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+        (window.__pjDemo = window.__pjDemo || {})[sha] = corps.contenu64;
+        return { ok: true, pj: { id: id("pj"), nom: corps.nom, type: corps.type || "", taille: Math.floor(String(corps.contenu64 || "").length * 3 / 4), sha } };
+      }
+      case "pj-lire": {
+        const e = D.evenements.find(x => x.id === corps.evenement); let l = []; try { l = JSON.parse((e && e.pj) || "[]"); } catch {}
+        const p = l.find(x => x.id === corps.pj), c = p && (window.__pjDemo || {})[p.sha];
+        if (!c) return { ok: false, motif: "Pièce jointe introuvable (en démonstration, les fichiers ne sont pas gardés après rechargement)." };
+        return { ok: true, nom: p.nom, type: p.type, contenu64: c };
       }
       case "supprimer": {
         const e = D.evenements.find(x => x.id === corps.id);

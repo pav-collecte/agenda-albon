@@ -235,7 +235,7 @@
   function ligne(o, jour) {
     const e = o.e, tags = idsEtq(e).map(etq).filter(Boolean);
     return `<button type="button" class="ligne" data-occ="${esc(o.cle)}" style="--c:${esc(couleur(e))}">`
-      + `<span class="h">${esc(libHoraire(o, jour))}</span><span class="c"><b>${esc(e.titre)}${e.repetition && e.repetition !== "aucune" ? " ↻" : ""}</b>`
+      + `<span class="h">${esc(libHoraire(o, jour))}</span><span class="c"><b>${esc(e.titre)}${e.repetition && e.repetition !== "aucune" ? " ↻" : ""}${pjListe(e).length ? ' <span class="pj-ind" title="Pièces jointes">📎</span>' : ""}</b>`
       + (e.lieu ? `<small>📍 ${esc(e.lieu)}</small>` : "")
       + (e.auteur ? `<small class="par">par ${esc(nomUtil(e.auteur))}</small>` : "")
       + (tags.length ? `<span class="tags">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</span>` : "")
@@ -293,6 +293,37 @@
   }
 
   /* ── Fenêtres ──────────────────────────────────────────────────────────── */
+  /* ── Pièces jointes ─────────────────────────────────────────────────────── */
+  const PJ_EXT = ["jpg", "jpeg", "png", "gif", "webp", "heic", "pdf", "doc", "docx", "odt", "rtf", "txt", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp"];
+  const PJ_ACCEPT = "image/*,.pdf,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.odp";
+  const PJ_MAX = 8 * 1024 * 1024;
+  function pjListe(e) { try { const a = JSON.parse((e && e.pj) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } }
+  const pjIcone = p => /^image\//.test(p.type || "") || /\.(jpe?g|png|gif|webp|heic)$/i.test(p.nom) ? "🖼️" : /\.pdf$/i.test(p.nom) ? "📄" : /\.(xls|xlsx|ods|csv)$/i.test(p.nom) ? "📊" : "📝";
+  const pjTaille = n => !n ? "" : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " Ko" : (n / 1048576).toFixed(1).replace(".", ",") + " Mo";
+  const lireBase64 = fichier => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => ko(new Error("Lecture du fichier impossible.")); r.readAsDataURL(fichier); });
+  /* Photo lourde : réduite (2000 px, JPEG) avant l'envoi, pour aller vite même en 4G. */
+  async function preparerPj(f) {
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 1.5 * 1024 * 1024) return { nom: f.name, type: f.type, contenu64: await lireBase64(f) };
+    try {
+      const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = URL.createObjectURL(f); });
+      const k = Math.min(1, 2000 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const b64 = c.toDataURL("image/jpeg", 0.85).replace(/^data:[^,]*,/, "");
+      return { nom: f.name.replace(/\.[^.]+$/, "") + ".jpg", type: "image/jpeg", contenu64: b64 };
+    } catch { return { nom: f.name, type: f.type, contenu64: await lireBase64(f) }; }
+  }
+  async function ouvrirPj(e, p) {
+    const j = await api("pj-lire", { evenement: e.id, pj: p.id });
+    const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
+    const type = j.type || p.type || "application/octet-stream", url = URL.createObjectURL(new Blob([oct], { type }));
+    const image = /^image\//.test(type) && !/heic/i.test(type);
+    const f = fenetre(`<h2 style="word-break:break-word">${pjIcone(p)} ${esc(p.nom)}</h2>`
+      + (image ? `<img src="${url}" alt="" style="max-width:100%;max-height:60vh;display:block;margin:8px auto;border-radius:8px">` : `<p class="sous">${esc(pjTaille(p.taille))}</p>`)
+      + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button>`
+      + `<a class="btn" href="${url}" download="${esc(p.nom)}">⬇️ Télécharger</a>`
+      + `<a class="btn prim" href="${url}" target="_blank" rel="noopener">Ouvrir</a></div>`);
+    f.querySelector('[data-a="fermer"]').onclick = () => { f.fermer(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
+  }
   function fenetre(html) {
     const f = document.createElement("div"); f.className = "fond";
     f.innerHTML = `<div class="fen" role="dialog" aria-modal="true">${html}</div>`;
@@ -327,6 +358,7 @@
       + (DATA.groupes.length > 1 && grp.length ? `<p><span class="k">Visible par :</span> ${esc(grp.join(", "))}</p>` : "")
       + (tags.length ? `<div class="choix" style="margin:8px 0">${tags.map(t => `<span class="chip"><i style="background:${esc(t.couleur)}"></i>${esc(t.nom)}</span>`).join("")}</div>` : "")
       + (e.description ? `<p style="white-space:pre-wrap;margin-top:10px">${esc(e.description)}</p>` : "")
+      + (pjListe(e).length ? `<div class="pj-l"><span class="k">Pièces jointes :</span>${pjListe(e).map(p => `<button type="button" class="pj" data-pj="${esc(p.id)}"><span>${pjIcone(p)} ${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))}</small></button>`).join("")}</div>` : "")
       + `<details class="ajout-agenda"><summary>📅 Ajouter à mon agenda personnel</summary><div class="aj-b">`
       + `<a class="btn" href="${esc(lienGoogle(e, o))}" target="_blank" rel="noopener"><b class="g">G</b> Google Agenda</a>`
       + `<a class="btn" href="${esc(lienOutlook(e, o, "live"))}" target="_blank" rel="noopener"><b class="o">O</b> Outlook.com</a>`
@@ -340,6 +372,12 @@
     box.querySelector('[data-a="fermer"]').onclick = f.fermer;
     box.querySelector('[data-a="ics1"]').onclick = ev => { ev.preventDefault(); fichierIcs([e], String(e.titre || "evenement")); };
     box.querySelector('[data-a="modif"]').onclick = () => { f.fermer(); formulaire(e); };
+    box.querySelectorAll("[data-pj]").forEach(b => b.onclick = async () => {
+      const p = pjListe(e).find(x => x.id === b.dataset.pj); if (!p) return;
+      b.disabled = true; dire("Ouverture de « " + p.nom + " »…");
+      try { await ouvrirPj(e, p); dire(""); } catch (er) { dire(er.message, "err"); }
+      b.disabled = false;
+    });
     if (box.querySelector('[data-a="suppr"]')) box.querySelector('[data-a="suppr"]').onclick = () => {
       const act = box.querySelector(".actions");
       act.innerHTML = serie
@@ -379,7 +417,7 @@
       grp: new Set(e ? String(e.groupes || "").split(",").filter(Boolean) : (SESSION.groupes.length ? SESSION.groupes : DATA.groupes.map(g => g.id)).slice(0, 1)),
       part: new Set(e ? String(e.participants || "").split(",").filter(Boolean) : []),
       rep: e ? e.repetition || "aucune" : "aucune", repFin: e ? e.repetition_fin || "" : "",
-      nouvEtq: null
+      nouvEtq: null, pj: e ? pjListe(e) : [], envois: 0
     };
     if (neuf && !st.grp.size && DATA.groupes[0]) st.grp.add(DATA.groupes[0].id);
     const f = fenetre(""), box = f.querySelector(".fen");
@@ -406,6 +444,9 @@
         + `<div class="deux rep"><label class="champ"><span>Répétition</span><select id="f-rep">${REPET.map(r => `<option value="${r[0]}"${st.rep === r[0] ? " selected" : ""}>${esc(libRepet(r[0], versDate(st.dd)))}</option>`).join("")}</select></label>`
         + (st.rep !== "aucune" ? `<label class="champ"><span>Jusqu'au (facultatif)</span><input type="date" id="f-repfin" value="${esc(st.repFin)}"></label>` : "<span></span>") + `</div>`
         + `<label class="champ"><span>Notes</span><textarea id="f-desc" maxlength="2000" placeholder="Ordre du jour, documents à apporter…">${esc(st.description)}</textarea></label>`
+        + `<div class="champ" id="f-pjs"><span>Pièces jointes</span><div class="pj-l">${st.pj.map((p, i) => `<div class="pj"><span>${pjIcone(p)} ${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))}</small><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")}`
+        + (st.envois ? `<div class="pj envoi"><span>⏳ Envoi de ${st.envois} fichier${st.envois > 1 ? "s" : ""}…</span></div>` : "") + `</div>`
+        + (st.pj.length < 10 ? `<label class="btn pj-aj">📎 Ajouter une pièce jointe<input type="file" id="f-pj" multiple accept="${PJ_ACCEPT}" hidden></label><small class="k" style="display:block;margin-top:4px">Photo, PDF, Word, Excel, PowerPoint… 8 Mo au plus par fichier.</small>` : "") + `</div>`
         + `<div class="actions colle"><div class="msg" aria-live="polite" style="flex-basis:100%;margin:0"></div><button type="button" class="btn" data-a="annuler">Annuler</button><button type="button" class="btn prim" data-a="ok">${neuf ? "Ajouter" : "Enregistrer"}</button></div>`;
       lier();
     }
@@ -446,6 +487,23 @@
         try { const j = await api("etiquette", { nom, couleur: st.nouvEtq.couleur }); DATA.etiquettes.push(j.etiquette); st.etq.add(j.etiquette.id); st.nouvEtq = null; dessiner(); rendreFiltres(); }
         catch (er) { dire(er.message, "err"); b.disabled = false; }
       });
+      box.querySelectorAll("[data-pjx]").forEach(b => b.onclick = () => { lire(); st.pj.splice(Number(b.dataset.pjx), 1); dessiner(); });
+      const fp = box.querySelector("#f-pj");
+      if (fp) fp.onchange = async () => {
+        lire(); const fichiers = [...fp.files].slice(0, 10 - st.pj.length); fp.value = "";
+        for (const fi of fichiers) {
+          const ext = (fi.name.split(".").pop() || "").toLowerCase();
+          if (!PJ_EXT.includes(ext)) { dire("« " + fi.name + " » : type de fichier non accepté.", "err"); continue; }
+          st.envois++; dessiner();
+          try {
+            const d = await preparerPj(fi);
+            if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
+            const j = await api("pj-ajouter", d);
+            st.pj.push(j.pj); dire("");
+          } catch (er) { dire(er.message, "err"); }
+          st.envois--; lire(); dessiner();
+        }
+      };
       box.querySelector('[data-a="annuler"]').onclick = f.fermer;
       box.querySelector('[data-a="ok"]').onclick = enregistrer;
     }
@@ -470,7 +528,9 @@
       if (versDate(fin) < versDate(debut)) return manque(st.journee || st.df !== st.dd ? "#f-df" : "#f-hf", "La fin est avant le début.");
       if (DATA.groupes.length > 1 && !st.grp.size) return manque("[data-grp]", "Choisis au moins un groupe qui verra l'événement.");
       if (st.rep !== "aucune" && st.repFin && st.repFin < st.dd) return manque("#f-repfin", "La date de fin de répétition est avant le début.");
+      if (st.envois) return dire("Attends la fin de l'envoi des pièces jointes.", "err");
       const ev = {
+        pj: st.pj,
         id: e ? e.id : "", titre, debut, fin, journee: st.journee ? "oui" : "non", lieu: (st.lieu || "").trim(), description: (st.description || "").trim(),
         etiquettes: [...st.etq].join(","), groupes: [...st.grp].join(","), participants: [...st.part].join(","),
         repetition: st.rep, repetition_fin: st.rep !== "aucune" ? st.repFin || "" : "", exceptions: e ? e.exceptions || "" : ""
