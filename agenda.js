@@ -303,7 +303,7 @@
   const lireBase64 = fichier => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => ko(new Error("Lecture du fichier impossible.")); r.readAsDataURL(fichier); });
   /* Photo lourde : réduite (2000 px, JPEG) avant l'envoi, pour aller vite même en 4G. */
   async function preparerPj(f) {
-    if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 1.5 * 1024 * 1024) return { nom: f.name, type: f.type, contenu64: await lireBase64(f) };
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 1.5 * 1024 * 1024) return { nom: f.name, type: f.type || "", contenu64: await lireBase64(f) };
     try {
       const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = URL.createObjectURL(f); });
       const k = Math.min(1, 2000 / Math.max(img.width, img.height)), c = document.createElement("canvas");
@@ -315,14 +315,21 @@
   async function ouvrirPj(e, p) {
     const j = await api("pj-lire", { evenement: e.id, pj: p.id });
     const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
-    const type = j.type || p.type || "application/octet-stream", url = URL.createObjectURL(new Blob([oct], { type }));
-    const image = /^image\//.test(type) && !/heic/i.test(type);
+    const type = j.type || p.type || "application/octet-stream";
+    afficherPj(p, URL.createObjectURL(new Blob([oct], { type })), type, true);
+  }
+  /* Aperçu d'une pièce jointe : image affichée, PDF intégré quand le navigateur sait l'afficher ; Ouvrir / Télécharger. */
+  function afficherPj(p, url, type, liberer) {
+    const image = /^image\//.test(type) && !/heic/i.test(type), pdf = /pdf/i.test(type) || /\.pdf$/i.test(p.nom);
+    const grandEcran = window.matchMedia("(min-width: 700px)").matches;
     const f = fenetre(`<h2 style="word-break:break-word">${pjIcone(p)} ${esc(p.nom)}</h2>`
-      + (image ? `<img src="${url}" alt="" style="max-width:100%;max-height:60vh;display:block;margin:8px auto;border-radius:8px">` : `<p class="sous">${esc(pjTaille(p.taille))}</p>`)
+      + (image ? `<img src="${url}" alt="" style="max-width:100%;max-height:60vh;display:block;margin:8px auto;border-radius:8px">`
+        : pdf && grandEcran ? `<iframe src="${url}" title="${esc(p.nom)}" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:8px;margin:8px 0"></iframe>`
+        : `<p class="sous">${esc(pjTaille(p.taille))}${pdf ? " · touchez « Ouvrir » pour lire le PDF" : ""}</p>`)
       + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button>`
       + `<a class="btn" href="${url}" download="${esc(p.nom)}">⬇️ Télécharger</a>`
       + `<a class="btn prim" href="${url}" target="_blank" rel="noopener">Ouvrir</a></div>`);
-    f.querySelector('[data-a="fermer"]').onclick = () => { f.fermer(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
+    f.querySelector('[data-a="fermer"]').onclick = () => { f.fermer(); if (liberer) setTimeout(() => URL.revokeObjectURL(url), 60000); };
   }
   function fenetre(html) {
     const f = document.createElement("div"); f.className = "fond";
@@ -417,7 +424,7 @@
       grp: new Set(e ? String(e.groupes || "").split(",").filter(Boolean) : (SESSION.groupes.length ? SESSION.groupes : DATA.groupes.map(g => g.id)).slice(0, 1)),
       part: new Set(e ? String(e.participants || "").split(",").filter(Boolean) : []),
       rep: e ? e.repetition || "aucune" : "aucune", repFin: e ? e.repetition_fin || "" : "",
-      nouvEtq: null, pj: e ? pjListe(e) : [], envois: 0
+      nouvEtq: null, pj: e ? pjListe(e) : [], envois: 0, apercus: {}
     };
     if (neuf && !st.grp.size && DATA.groupes[0]) st.grp.add(DATA.groupes[0].id);
     const f = fenetre(""), box = f.querySelector(".fen");
@@ -444,7 +451,7 @@
         + `<div class="deux rep"><label class="champ"><span>Répétition</span><select id="f-rep">${REPET.map(r => `<option value="${r[0]}"${st.rep === r[0] ? " selected" : ""}>${esc(libRepet(r[0], versDate(st.dd)))}</option>`).join("")}</select></label>`
         + (st.rep !== "aucune" ? `<label class="champ"><span>Jusqu'au (facultatif)</span><input type="date" id="f-repfin" value="${esc(st.repFin)}"></label>` : "<span></span>") + `</div>`
         + `<label class="champ"><span>Notes</span><textarea id="f-desc" maxlength="2000" placeholder="Ordre du jour, documents à apporter…">${esc(st.description)}</textarea></label>`
-        + `<div class="champ" id="f-pjs"><span>Pièces jointes</span><div class="pj-l">${st.pj.map((p, i) => `<div class="pj"><span>${pjIcone(p)} ${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))}</small><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")}`
+        + `<div class="champ" id="f-pjs"><span>Pièces jointes</span><div class="pj-l">${st.pj.map((p, i) => `<div class="pj">${st.apercus[p.id] && /^image\//.test(p.type || "") ? `<img class="pj-mini" src="${st.apercus[p.id]}" alt="">` : ""}<button type="button" class="pj-voir" data-pjv="${i}" title="Voir l'aperçu"><span>${st.apercus[p.id] && /^image\//.test(p.type || "") ? "" : pjIcone(p) + " "}${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))} · aperçu</small></button><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")}`
         + (st.envois ? `<div class="pj envoi"><span>⏳ Envoi de ${st.envois} fichier${st.envois > 1 ? "s" : ""}…</span></div>` : "") + `</div>`
         + (st.pj.length < 10 ? `<label class="btn pj-aj">📎 Ajouter une pièce jointe<input type="file" id="f-pj" multiple accept="${PJ_ACCEPT}" hidden></label><small class="k" style="display:block;margin-top:4px">Photo, PDF, Word, Excel, PowerPoint… 8 Mo au plus par fichier.</small>` : "") + `</div>`
         + `<div class="actions colle"><div class="msg" aria-live="polite" style="flex-basis:100%;margin:0"></div><button type="button" class="btn" data-a="annuler">Annuler</button><button type="button" class="btn prim" data-a="ok">${neuf ? "Ajouter" : "Enregistrer"}</button></div>`;
@@ -488,6 +495,14 @@
         catch (er) { dire(er.message, "err"); b.disabled = false; }
       });
       box.querySelectorAll("[data-pjx]").forEach(b => b.onclick = () => { lire(); st.pj.splice(Number(b.dataset.pjx), 1); dessiner(); });
+      box.querySelectorAll("[data-pjv]").forEach(b => b.onclick = async () => {
+        const p = st.pj[Number(b.dataset.pjv)]; if (!p) return;
+        if (st.apercus[p.id]) return afficherPj(p, st.apercus[p.id], p.type || "", false);
+        if (!e || !pjListe(e).some(x => x.id === p.id)) return;
+        b.disabled = true; dire("Ouverture de « " + p.nom + " »…");
+        try { await ouvrirPj(e, p); dire(""); } catch (er) { dire(er.message, "err"); }
+        b.disabled = false;
+      });
       const fp = box.querySelector("#f-pj");
       if (fp) fp.onchange = async () => {
         lire(); const fichiers = [...fp.files].slice(0, 10 - st.pj.length); fp.value = "";
@@ -499,6 +514,7 @@
             const d = await preparerPj(fi);
             if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
             const j = await api("pj-ajouter", d);
+            st.apercus[j.pj.id] = URL.createObjectURL(d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob());
             st.pj.push(j.pj); dire("");
           } catch (er) { dire(er.message, "err"); }
           st.envois--; lire(); dessiner();
