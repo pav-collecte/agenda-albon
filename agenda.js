@@ -418,7 +418,7 @@
       if (v("f-repfin") != null) st.repFin = v("f-repfin");
       if (st.nouvEtq && v("f-netq") != null) st.nouvEtq.nom = v("f-netq");
     }
-    const dire = (t, c) => { const m = box.querySelector(".msg"); if (m) { m.textContent = t; m.className = "msg " + (c || ""); } };
+    const dire = (t, c) => { const m = box.querySelector(".msg"); if (m) { m.textContent = t; m.className = "msg " + (c || ""); if (t) m.scrollIntoView({ block: "nearest" }); } };
     function lier() {
       box.querySelector("#f-jour").onchange = ev => { lire(); st.journee = ev.target.checked; dessiner(); };
       box.querySelector("#f-rep").onchange = ev => { lire(); st.rep = ev.target.value; dessiner(); };
