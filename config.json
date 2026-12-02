@@ -7,9 +7,10 @@
     "endpoint": "https://n8n.srv1040760.hstgr.cloud/webhook/pav-agenda",
     "titre": "Agenda — Albon",
     "couleur": "#1F3A2E",
+    "couleur_cadre": "#418cb5",
     "logo": "",
     "vue_bureau": "mois",
-    "vue_mobile": "liste",
+    "vue_mobile": "mois",
     "heure_debut": "09:00",
     "duree_min": 60,
     "lieux": [
