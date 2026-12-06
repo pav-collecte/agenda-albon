@@ -49,6 +49,9 @@ button { cursor: pointer; }
 .bar { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top, 0px); }
 .bar-in { max-width: 72rem; margin: 0 auto; padding: 8px 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .titre { display: flex; flex-direction: column; min-width: 0; margin-right: auto; }
+/* Hors ligne et enregistrements en attente d'envoi */
+body.hors-ligne .titre b::after { content: "Hors ligne"; display: inline-block; margin-left: 8px; font-size: .7rem; padding: 1px 6px; border-radius: 6px; background: #5c4400; color: #fff; vertical-align: middle; }
+.attente { font-size: .8rem; padding: 6px 10px; background: #FFF4D6; border-color: #E8B000; color: #5c4400; white-space: nowrap; } .attente.err { background: #FDE2E2; border-color: #c62828; color: #7a1414; }
 .logo { width: 36px; height: 36px; object-fit: contain; border-radius: 8px; flex: none; }
 .titre b { font: 600 1.15rem var(--font-label); letter-spacing: .02em; }
 .titre span { font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -233,6 +236,7 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 <header class="bar">
   <div class="bar-in">
     <div class="titre"><b id="t-commune">Agenda mairie</b><span id="t-qui"></span></div>
+    <button type="button" class="btn attente" id="b-attente" hidden></button>
     <button type="button" class="btn prim" id="b-ajout" hidden><span class="plus-l">+ Événement</span><span class="plus-c" aria-hidden="true">+</span></button>
     <button type="button" class="btn" id="b-auj">Aujourd'hui</button>
     <button type="button" class="btn ico" id="b-menu" aria-label="Menu" title="Étiquettes, abonnement, déconnexion">☰</button>
@@ -279,8 +283,14 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
     /* Onglet « Aide et avis » (même module que l'appli de collecte). */
     var av = document.createElement("script"); av.src = "avis.js?v=" + encodeURIComponent(v); av.dataset.page = "agenda"; av.defer = true; document.body.appendChild(av);
   }
+  /* Ouverture immédiate : la dernière version connue (gardée sur l'appareil) se charge tout de suite, sans attendre
+     le réseau ; une version plus récente est proposée par le bandeau « Mettre à jour ». Première visite : on attend
+     version.json, 3,5 s au plus. */
+  var fait = false, derniere = null; try { derniere = localStorage.getItem("agenda-version"); } catch (e) {}
+  function go(v) { if (fait) return; fait = true; window.__vCharge = v || derniere || ""; charger(v || derniere || "local"); }
+  if (derniere) go(derniere); else setTimeout(function () { go(null); }, 3500);
   fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : {}; })
-    .then(function (j) { charger(j && j.version || Date.now()); }, function () { charger(Date.now()); });
+    .then(function (j) { var v = j && j.version; if (v) try { localStorage.setItem("agenda-version", v); } catch (e) {} go(v); }, function () { go(null); });
 })();
 </script>
 </body>

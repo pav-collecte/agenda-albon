@@ -14,7 +14,7 @@
   const lire = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const ecrire = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
 
-  let CONF = {}, CODE = "", SESSION = null, DEMO = false;
+  let CONF = {}, CODE = "", SESSION = null, DEMO = false, HORS_LIGNE = false;
   let DATA = { evenements: [], etiquettes: [], groupes: [], utilisateurs: [], salles: [] };
   let VUE = lire("agenda-vue") || ""; // sinon : réglage de la commune (config.json), au démarrage
   const VUES = ["mois", "semaine", "jour", "liste"];
@@ -110,17 +110,106 @@
   }
   async function api(action, donnees) {
     const corps = Object.assign({ action, code: CODE, commune: (CONF.commune && (CONF.commune.id || CONF.commune.nom)) || "" }, donnees || {});
+    const panne = () => { const e = new Error("Réseau indisponible : réessaie dans un instant."); e.reseau = true; return e; };
+    if (DEMO && window.__horsLigne) throw panne();   // essais hors ligne en démonstration
     if (DEMO) { const j = await window.PAV_AGENDA_DEMO(corps); if (!j || !j.ok) throw new Error((j && j.motif) || "Refusé."); return j; }
     const url = endpoint(); if (!url) throw new Error("Aucun serveur configuré pour l'agenda de cette commune.");
-    let r;
-    try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }); }
-    catch { throw new Error("Réseau indisponible : réessaie dans un instant."); }
+    // Réponse attendue au plus 20 s (90 s pour un fichier) : au-delà, réseau considéré comme absent.
+    let r; const ab = new AbortController(), t0 = setTimeout(() => ab.abort(), action === "pj-ajouter" ? 90000 : 20000);
+    try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: ab.signal }); }
+    catch { throw panne(); }
+    finally { clearTimeout(t0); }
     const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
     if (r.status === 401 || r.status === 403) { const e = new Error((j && j.motif) || "Code refusé pour l'agenda."); e.refus = true; throw e; }
     if (!r.ok || !j) throw new Error(r.status >= 500 ? "Le serveur a rencontré une erreur : réessaie plus tard." : "Réponse inattendue du serveur (" + r.status + ").");
     if (!j.ok) throw new Error(j.motif || "Refusé.");
     return j;
   }
+
+  /* ── Hors ligne : événements créés, modifiés ou supprimés sans réseau, gardés sur l'appareil (IndexedDB)
+     et envoyés dans l'ordre au retour du réseau. L'écran les montre aussitôt (badge « ⏳ en attente »). ── */
+  const ATTENTE = (() => {
+    let db = null, liste = [], enCours = false, lance = false;
+    const ouvrir = () => db || (db = new Promise((ok, ko) => {
+      const r = indexedDB.open("pav-agenda", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("attente", { keyPath: "id" });
+      r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+    }));
+    const tx = async (mode, f) => { const d = await ouvrir(); return new Promise((ok, ko) => {
+      const t = d.transaction("attente", mode); let res; const q = f(t.objectStore("attente")); if (q) q.onsuccess = () => { res = q.result; };
+      t.oncomplete = () => ok(res); t.onerror = () => ko(t.error); }); };
+    const tout = async () => { try { return ((await tx("readonly", s => s.getAll())) || []).filter(a => a.code === CODE).sort((a, b) => a.quand < b.quand ? -1 : 1); } catch { return []; } };
+    const maintenant = () => new Date().toISOString();
+    // Enregistrement : un nouvel événement reçoit un numéro provisoire (« att-… ») jusqu'à son envoi.
+    async function enregistrer(ev) {
+      const e = Object.assign({}, ev); if (!e.id) e.id = "att-" + Date.now().toString(36);
+      const anc = liste.find(a => a.type === "enr" && a.ev.id === e.id);
+      await tx("readwrite", s => s.put({ id: anc ? anc.id : "enr-" + e.id, type: "enr", code: CODE, quand: anc ? anc.quand : maintenant(), ev: Object.assign({}, e, { auteur: e.auteur || (SESSION && SESSION.id) || "" }) }));
+      await appliquer(); return e;
+    }
+    async function supprimer(args) {
+      const enr = liste.find(a => a.type === "enr" && a.ev.id === args.id);
+      if (String(args.id).startsWith("att-") && enr) {   // jamais envoyé : on modifie ou retire l'attente, rien à demander au serveur
+        if (args.date) { enr.ev.exceptions = [enr.ev.exceptions, args.date].filter(Boolean).join(","); await tx("readwrite", s => s.put(enr)); }
+        else await tx("readwrite", s => s.delete(enr.id));
+      } else await tx("readwrite", s => s.put({ id: "sup-" + args.id + (args.date ? "@" + args.date : ""), type: "sup", code: CODE, quand: maintenant(), args }));
+      await appliquer();
+    }
+    // Ce qui attend remplace ce qui a été chargé, pour que l'écran montre ce qui a été fait.
+    async function appliquer() {
+      liste = await tout();
+      for (const a of liste) {
+        if (a.type === "enr") { const r = Object.assign({}, a.ev, { attente: true }), i = DATA.evenements.findIndex(x => x.id === r.id); if (i >= 0) DATA.evenements[i] = r; else DATA.evenements.push(r); }
+        else { const e = DATA.evenements.find(x => x.id === a.args.id); if (e) { if (a.args.date) { if (!String(e.exceptions || "").split(",").includes(a.args.date)) e.exceptions = [e.exceptions, a.args.date].filter(Boolean).join(","); } else e.supprime = "oui"; } }
+      }
+      badge();
+    }
+    function badge() {
+      const b = $("b-attente"); if (!b) return;
+      b.hidden = !liste.length && !HORS_LIGNE;
+      b.textContent = liste.length ? "⏳ " + liste.length + " en attente" + (HORS_LIGNE ? " · hors ligne" : "") : "📴 Hors ligne";
+      b.classList.toggle("err", liste.some(a => a.erreur));
+      b.title = liste.length ? "Enregistré sur cet appareil, pas encore envoyé : touche pour envoyer maintenant." : "Le serveur ne répond pas : tu peux continuer, l'envoi se fera au retour du réseau. Touche pour réessayer.";
+    }
+    async function synchroniser(auto) {
+      if (enCours) return; enCours = true;
+      let n = 0, err = "";
+      const ids = {};   // numéro provisoire → numéro donné par le serveur
+      try {
+        for (const a of await tout()) {
+          if (auto && a.erreur) continue;
+          try {
+            if (a.type === "enr") {
+              const prov = String(a.ev.id).startsWith("att-") ? a.ev.id : "";
+              const ev = Object.assign({}, a.ev, { id: prov ? "" : a.ev.id }); delete ev.attente;
+              const j = await api("enregistrer", { evenement: ev });
+              if (prov && j.evenement) { ids[prov] = j.evenement.id; DATA.evenements = DATA.evenements.filter(x => x.id !== prov); }
+              if (j.evenement) { const i = DATA.evenements.findIndex(x => x.id === j.evenement.id); if (i >= 0) DATA.evenements[i] = j.evenement; else DATA.evenements.push(j.evenement); }
+            } else await api("supprimer", Object.assign({}, a.args, { id: ids[a.args.id] || a.args.id }));
+          } catch (e) { if (e.reseau) throw e; a.erreur = e.message; await tx("readwrite", s => s.put(a)); err = "Pas envoyé : " + e.message; continue; }
+          await tx("readwrite", s => s.delete(a.id)); n++;
+        }
+        if (n) { HORS_LIGNE = false; marquerReseau(); }
+      } catch (e) { if (e.reseau) { HORS_LIGNE = true; marquerReseau(); } else err = e.message; }
+      enCours = false; await appliquer(); garderDonnees(); rendre();
+      if (n) toast(n > 1 ? n + " modifications faites hors ligne sont envoyées." : "La modification faite hors ligne est envoyée.");
+      if (err) toast(err);
+    }
+    function demarrer() {
+      appliquer().then(() => { rendre(); if (liste.length && !HORS_LIGNE) synchroniser(true); });
+      if (lance) return; lance = true;
+      addEventListener("online", () => { if (SESSION) charger(true); synchroniser(true); });
+      setInterval(() => { if (liste.length && !document.hidden && !HORS_LIGNE) synchroniser(true); }, 60000);
+      // Hors ligne : nouvel essai toutes les 30 s ; dès que le serveur répond, l'agenda repasse en ligne de lui-même.
+      setInterval(() => { if (HORS_LIGNE && !document.hidden && SESSION) charger(true); }, 30000);
+      const b = $("b-attente"); if (b) b.onclick = () => { if (!liste.length) { toast("Nouvel essai…"); return charger(true); } liste.forEach(a => { delete a.erreur; }); Promise.all(liste.map(a => tx("readwrite", s => s.put(a)))).then(() => synchroniser(false)); };
+    }
+    return { enregistrer, supprimer, appliquer, synchroniser, demarrer, badge, enAttente: () => liste.length };
+  })();
+  function marquerReseau() { document.body.classList.toggle("hors-ligne", HORS_LIGNE); ATTENTE.badge(); }
+  // Dernière session et dernières données de cet appareil : l'agenda s'ouvre aussitôt avec elles.
+  const gardee = cle => { try { const v = JSON.parse(lire(cle) || "null"); return v && v.code === CODE ? v : null; } catch { return null; } };
+  const garderDonnees = () => { if (CHARGE.du) ecrire("pav-agenda-donnees", JSON.stringify({ code: CODE, quand: new Date().toISOString(), du: CHARGE.du, au: CHARGE.au, data: Object.assign({}, DATA, { evenements: DATA.evenements.filter(e => !e.attente) }) })); };
 
   /* ── Code d'accès ──────────────────────────────────────────────────────── */
   function lireCodeAdresse() {
@@ -153,20 +242,38 @@
     if (texte) $("code-texte").textContent = texte;
     $("code-in").value = ""; setTimeout(() => $("code-in").focus(), 50);
   }
+  function ouvrirSession(j) {
+    SESSION = { id: j.id, nom: j.nom || "", groupes: j.groupes || [], admin: !!j.admin };
+    ecrire("pav-agenda-code", CODE); iosEcranAccueil();
+    $("code-msg").textContent = "";
+    $("ecran-code").hidden = true; $("ecran-agenda").hidden = false; $("b-auj").hidden = false; $("b-ajout").hidden = false;
+    $("t-qui").textContent = SESSION.id === "admin" ? "Connecté : administrateur commun (console)" : SESSION.nom ? "Connecté : " + SESSION.nom : "";
+  }
+  const garderSession = j => ecrire("pav-agenda-session", JSON.stringify({ code: CODE, id: j.id, nom: j.nom || "", groupes: j.groupes || [], admin: !!j.admin }));
   async function entrer(code) {
     CODE = String(code || "").trim().toUpperCase();
     if (!CODE) return ecranCode();
     $("code-msg").textContent = "Vérification…"; $("code-msg").className = "msg";
+    const m = gardee("pav-agenda-session"), g = gardee("pav-agenda-donnees");
+    if (m) {
+      // Ouverture immédiate avec la dernière session et les dernières données de cet appareil ;
+      // le code est vérifié et les événements rechargés en même temps, en arrière-plan.
+      ouvrirSession(m);
+      CHARGE = { du: "", au: "" };
+      if (g) { DATA = g.data; await ATTENTE.appliquer(); rendre(); }
+      const [s] = await Promise.allSettled([api("session"), charger(true)]);
+      if (s.status === "fulfilled") { garderSession(s.value); if (s.value.nom !== m.nom || !!s.value.admin !== !!m.admin) ouvrirSession(s.value); }
+      else if (s.reason && s.reason.refus) {
+        ecrire("pav-agenda-code", null); ecrire("pav-agenda-session", null); CODE = ""; SESSION = null;
+        ecranCode(); $("code-msg").textContent = s.reason.message; $("code-msg").className = "msg err"; return;
+      } else if (s.reason && s.reason.reseau) { HORS_LIGNE = true; marquerReseau(); }
+      ATTENTE.demarrer(); return;
+    }
     try {
       const j = await api("session");
-      SESSION = { id: j.id, nom: j.nom || "", groupes: j.groupes || [], admin: !!j.admin };
-      ecrire("pav-agenda-code", CODE);
-      iosEcranAccueil();
-      $("code-msg").textContent = "";
-      $("ecran-code").hidden = true; $("ecran-agenda").hidden = false; $("b-auj").hidden = false; $("b-ajout").hidden = false;
-      $("t-qui").textContent = SESSION.id === "admin" ? "Connecté : administrateur commun (console)" : SESSION.nom ? "Connecté : " + SESSION.nom : "";
+      garderSession(j); ouvrirSession(j);
       CHARGE = { du: "", au: "" };
-      await charger(true);
+      await charger(true); ATTENTE.demarrer();
     } catch (e) {
       if (e.refus) { ecrire("pav-agenda-code", null); CODE = ""; }
       ecranCode(); $("code-msg").textContent = e.message; $("code-msg").className = "msg err";
@@ -190,10 +297,19 @@
     try {
       const j = await api("lister", { du, au });
       DATA = { evenements: j.evenements || [], etiquettes: j.etiquettes || [], groupes: j.groupes || [], utilisateurs: j.utilisateurs || [], salles: j.salles || [] };
-      CHARGE = { du, au };
+      CHARGE = { du, au }; garderDonnees();
+      if (HORS_LIGNE) { HORS_LIGNE = false; marquerReseau(); if (ATTENTE.enAttente()) setTimeout(() => ATTENTE.synchroniser(true), 0); }
+      await ATTENTE.appliquer();   // ce qui attend l'envoi reste visible
       rendre();
     } catch (e) {
       if (e.refus) return ecranCode(e.message);
+      if (e.reseau) {   // sans réseau : on garde l'affichage (dernières données de l'appareil), sans message à chaque essai
+        const avant = HORS_LIGNE; HORS_LIGNE = true; marquerReseau();
+        const g = gardee("pav-agenda-donnees");
+        if (g && !DATA.evenements.length) { DATA = g.data; CHARGE = { du: g.du, au: g.au }; await ATTENTE.appliquer(); rendre(); }
+        if (!avant) toast("Hors ligne : agenda du " + fr(new Date((g || {}).quand || Date.now()), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + ". Tes modifications partiront au retour du réseau.");
+        return;
+      }
       toast(e.message);
     }
   }
@@ -403,12 +519,15 @@
       act.querySelectorAll("[data-s]").forEach(b => b.onclick = async () => {
         if (b.dataset.s === "non") { f.fermer(); detail(o); return; }
         act.querySelectorAll("button").forEach(x => x.disabled = true); dire("Suppression…");
+        const args = b.dataset.s === "une" ? { id: e.id, date: iso(o.debut) } : { id: e.id };
+        const local = async () => { await ATTENTE.supprimer(args); garderDonnees(); f.fermer(); rendre(); toast("Supprimé sur l'appareil : envoi dès que le réseau revient."); };
         try {
-          await api("supprimer", b.dataset.s === "une" ? { id: e.id, date: iso(o.debut) } : { id: e.id });
+          if (HORS_LIGNE || String(e.id).startsWith("att-")) return await local();
+          await api("supprimer", args);
           if (b.dataset.s === "une") e.exceptions = [e.exceptions, iso(o.debut)].filter(Boolean).join(",");
           else e.supprime = "oui";
-          f.fermer(); rendre(); toast("Supprimé.");
-        } catch (er) { dire(er.message, "err"); act.querySelectorAll("button").forEach(x => x.disabled = false); }
+          garderDonnees(); f.fermer(); rendre(); toast("Supprimé.");
+        } catch (er) { if (er.reseau) { HORS_LIGNE = true; marquerReseau(); return local(); } dire(er.message, "err"); act.querySelectorAll("button").forEach(x => x.disabled = false); }
       });
     };
   }
@@ -526,6 +645,7 @@
           try {
             const d = await preparerPj(fi);
             if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
+            if (HORS_LIGNE) throw new Error("Hors ligne : les pièces jointes s'ajoutent quand le réseau revient (l'événement, lui, peut être enregistré).");
             const j = await api("pj-ajouter", d);
             st.apercus[j.pj.id] = URL.createObjectURL(d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob());
             st.pj.push(j.pj); dire("");
@@ -568,13 +688,16 @@
         repetition: st.rep, repetition_fin: st.rep !== "aucune" ? st.repFin || "" : "", exceptions: e ? e.exceptions || "" : ""
       };
       const ok = box.querySelector('[data-a="ok"]'); ok.disabled = true; dire("Enregistrement…");
+      // Sans réseau (ou événement encore en attente) : gardé sur l'appareil, envoyé au retour du réseau.
+      const local = async () => { await ATTENTE.enregistrer(ev); garderDonnees(); f.fermer(); REF = versDate(st.dd); REF.setHours(12); rendre(); toast("Enregistré sur l'appareil : envoi dès que le réseau revient."); };
       try {
+        if (HORS_LIGNE || String(ev.id).startsWith("att-")) return await local();
         const j = await api("enregistrer", { evenement: ev });
         const r = j.evenement || ev, i = DATA.evenements.findIndex(x => x.id === r.id);
         if (i >= 0) DATA.evenements[i] = r; else DATA.evenements.push(r);
-        f.fermer(); REF = versDate(st.dd); REF.setHours(12); rendre(); toast(neuf ? "Événement ajouté." : "Événement enregistré.");
+        garderDonnees(); f.fermer(); REF = versDate(st.dd); REF.setHours(12); rendre(); toast(neuf ? "Événement ajouté." : "Événement enregistré.");
         if (!(CHARGE.du && iso(REF) >= CHARGE.du && iso(REF) <= CHARGE.au)) charger(true);
-      } catch (er) { dire(er.message, "err"); ok.disabled = false; }
+      } catch (er) { if (er.reseau) { HORS_LIGNE = true; marquerReseau(); return local(); } dire(er.message, "err"); ok.disabled = false; }
     }
     dessiner();
     setTimeout(() => { const t = box.querySelector("#f-titre"); if (t && neuf) t.focus(); }, 30);
@@ -886,8 +1009,13 @@
   /* ── Démarrage ─────────────────────────────────────────────────────────── */
   (async function demarrer() {
     lireCodeAdresse();
+    // Configuration : la copie gardée sur l'appareil sert tout de suite ; la version du site est relue en arrière-plan
+    // (elle sert au prochain démarrage). Sans copie : on attend config.json (3 s au plus grâce au service worker).
+    const relire = () => fetch("config.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(c => { if (c) ecrire("pav-agenda-conf", JSON.stringify(c)); return c; }).catch(() => null);
+    let cg = null; try { cg = JSON.parse(lire("pav-agenda-conf") || "null"); } catch {}
     if (window.PAV_AGENDA_CONF) CONF = window.PAV_AGENDA_CONF;
-    else try { CONF = await fetch("config.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : {}); } catch { CONF = {}; }
+    else if (cg && !/[?&#]demo\b/.test(location.href)) { CONF = cg; relire(); }
+    else CONF = (await relire()) || {};
     window.PAV_AGENDA_CONF_LU = CONF; // lu par le serveur simulé (règles de la commune)
     DEMO = /[?&#]demo\b/.test(location.href) || CONF.demo === true || (!endpoint() && typeof window.PAV_AGENDA_DEMO === "function");
     if (DEMO) { $("demo").hidden = false; if (!lire("pav-agenda-code")) ecrire("pav-agenda-code", "DEMO-000001"); }
@@ -960,7 +1088,7 @@
     const verifier = async () => {
       if (affiche || document.hidden) return;
       const v = await lireV(); if (!v) return;
-      if (vue === null) { vue = v; VERSION = v; return; }
+      if (vue === null) { vue = window.__vCharge || v; VERSION = vue; if (v === vue) return; }   // ouvert avec la version gardée : le bandeau propose la nouvelle
       if (v === vue) return;
       affiche = true;
       const b = document.createElement("div"); b.className = "maj"; b.setAttribute("role", "alert");
