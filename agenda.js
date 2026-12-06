@@ -708,6 +708,7 @@
     const f = fenetre(`<h2>Agenda ${esc((CONF.commune && CONF.commune.nom) || "")}</h2><p class="sous">${esc(SESSION && SESSION.nom ? "Connecté : " + SESSION.nom : "")}</p>`
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="etq">Gérer les étiquettes</button>`
       + `<button type="button" class="btn" data-m="salles">${SESSION && SESSION.admin ? "Gérer les salles" : "Salles de la commune"}</button>`
+      + (SESSION && SESSION.admin ? `<button type="button" class="btn" data-m="drive">📁 Dossier Drive des pièces jointes</button>` : "")
       + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
       + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
       + `<button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
@@ -734,6 +735,7 @@
     };
     box.querySelector('[data-m="etq"]').onclick = () => { f.fermer(); etiquettes(); };
     box.querySelector('[data-m="salles"]').onclick = () => { f.fermer(); sallesCommune(); };
+    const bd = box.querySelector('[data-m="drive"]'); if (bd) bd.onclick = () => { f.fermer(); dossierDrive(); };
     box.querySelector('[data-m="ics"]').onclick = () => { telechargerIcs(); };
     box.querySelector('[data-m="moncode"]').onclick = () => { f.fermer(); monCode(); };
     box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
@@ -828,6 +830,33 @@
 
   /* ── Mon code d'accès : le voir, en changer, et son QR personnel (pour ouvrir l'agenda sur un autre appareil),
      comme dans la collecte. ── */
+  /* ── Dossier Drive des pièces jointes (administrateurs) : l'ouvrir, voir qui y a accès, le partager ── */
+  function dossierDrive() {
+    const f = fenetre(""), box = f.querySelector(".fen");
+    const ROLES = { owner: "Propriétaire", writer: "Modification", commenter: "Commentaire", reader: "Lecture" };
+    let info = null;
+    function dessiner(msg, cl) {
+      const acces = info && info.partages.length ? `<ul class="dd-l">${info.partages.map(p => `<li><span>${esc(p.email || p.nom)}</span><i>${esc(ROLES[p.role] || p.role)}</i></li>`).join("")}</ul>` : "";
+      box.innerHTML = `<h2>📁 Dossier Drive</h2><p class="sous">Les fichiers joints aux événements sont rangés dans le dossier « ${esc(info ? info.nom : "PAV Agenda")} » du Drive de la mairie.</p>`
+        + (!info ? `<p class="vide">Lecture…</p>` : info.dossier ? `<div class="actions" style="margin-top:0"><a class="btn" href="${esc(info.lien)}" target="_blank" rel="noopener">📂 Ouvrir le dossier</a></div>${acces}`
+          : `<p class="vide">Pas encore de dossier : il sera créé au premier fichier joint, ou dès un premier partage ci-dessous.</p>`)
+        + `<label class="champ"><span>Partager avec (adresse Google)</span><input type="email" id="dd-email" placeholder="adresse@gmail.com" autocomplete="email"></label>`
+        + `<div class="dd-r" role="group" aria-label="Droit"><label><input type="radio" name="dd-role" value="reader" checked> Lecture</label><label><input type="radio" name="dd-role" value="writer"> Modification</label></div>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-d="fermer">Fermer</button><button type="button" class="btn prim" data-d="partager">Partager</button></div>`;
+      box.querySelector('[data-d="fermer"]').onclick = f.fermer;
+      box.querySelector('[data-d="partager"]').onclick = async ev => {
+        const email = box.querySelector("#dd-email").value.trim(), role = box.querySelector('[name="dd-role"]:checked').value;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return dessiner("Adresse e-mail invalide.", "err");
+        ev.target.disabled = true;
+        try { info = await api("drive-partager", { email, role }); dessiner("Partagé avec " + info.partage + " : Google lui envoie un e-mail, le dossier apparaît dans « Partagés avec moi ».", "bon"); }
+        catch (er) { dessiner(er.reseau ? "Réseau indisponible : réessaie dans un instant." : er.message, "err"); }
+      };
+    }
+    dessiner();
+    api("drive").then(j => { info = j; dessiner(); }, er => dessiner(er.reseau ? "Réseau indisponible : réessaie dans un instant." : er.message, "err"));
+  }
+
   function monCode() {
     const f = fenetre(""), box = f.querySelector(".fen");
     const lien = location.origin + location.pathname + "#code=" + encodeURIComponent(CODE);

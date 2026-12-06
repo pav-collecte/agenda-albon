@@ -103,6 +103,12 @@
         if (!c) return { ok: false, motif: "Pièce jointe introuvable (en démonstration, les fichiers ne sont pas gardés après rechargement)." };
         return { ok: true, nom: p.nom, type: p.type, contenu64: c };
       }
+      case "drive":
+      case "drive-partager": {
+        const P = window.__driveDemo = window.__driveDemo || [{ email: "pav.collecte@gmail.com", role: "owner" }];
+        if (corps.action === "drive-partager") P.push({ email: String(corps.email).toLowerCase(), role: corps.role === "reader" ? "reader" : "writer" });
+        return { ok: true, nom: "PAV Agenda — Démo", dossier: "demo", lien: "https://drive.google.com/", partages: P, partage: corps.email || "" };
+      }
       case "supprimer": {
         const e = D.evenements.find(x => x.id === corps.id);
         if (!e) return { ok: false, motif: "Événement introuvable." };

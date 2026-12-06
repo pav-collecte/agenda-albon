@@ -107,6 +107,13 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .sem .jour-t .btn { flex: none; width: 28px; height: 28px; padding: 0; font-size: 0; display: inline-flex; align-items: center; justify-content: center; }
 .sem .jour-t .btn::before { content: "+"; font-size: 1.1rem; font-weight: 700; }
 .vide { color: var(--muted); font-size: .9rem; margin: 2px 0; }
+a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; color: inherit; }
+.dd-l { list-style: none; margin: 10px 0; padding: 0; }
+.dd-l li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--soft); font-size: .92rem; }
+.dd-l li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dd-l li i { font-style: normal; font-size: .78rem; padding: 2px 8px; border-radius: 999px; background: var(--soft); }
+.dd-r { display: flex; gap: 18px; margin: 4px 0 6px; font-size: .95rem; }
+.dd-r label { display: flex; align-items: center; gap: 6px; }
 .prochains { margin-top: 14px; }
 .a-corriger input, .a-corriger select, .a-corriger textarea, .a-corriger .choix, input.a-corriger { outline: 2px solid var(--alert); outline-offset: 1px; border-radius: 8px; }
 .a-corriger > span { color: var(--alert); }
@@ -152,7 +159,7 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .fen .sous { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
 .champ { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
 .champ > span { font-weight: 600; font-size: .86rem; }
-.fen input[type=text], .fen input[type=date], .fen input[type=time], .fen select, .fen textarea, .code-box input {
+.fen input[type=text], .fen input[type=email], .fen input[type=date], .fen input[type=time], .fen select, .fen textarea, .code-box input {
   width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; background: var(--surface); font-size: 16px; }
 .fen textarea { min-height: 70px; resize: vertical; }
 .deux { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
