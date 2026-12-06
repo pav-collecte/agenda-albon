@@ -238,7 +238,7 @@
     } catch {}
   }
   function ecranCode(texte) {
-    $("ecran-agenda").hidden = true; $("ecran-code").hidden = false; $("b-auj").hidden = true; $("b-creer").hidden = true;
+    $("ecran-agenda").hidden = true; $("ecran-code").hidden = false; $("b-auj").hidden = true; $("b-creer").hidden = true; $("b-param").hidden = true;
     if (texte) $("code-texte").textContent = texte;
     $("code-in").value = ""; setTimeout(() => $("code-in").focus(), 50);
   }
@@ -246,7 +246,7 @@
     SESSION = { id: j.id, nom: j.nom || "", groupes: j.groupes || [], admin: !!j.admin };
     ecrire("pav-agenda-code", CODE); iosEcranAccueil();
     $("code-msg").textContent = "";
-    $("ecran-code").hidden = true; $("ecran-agenda").hidden = false; $("b-auj").hidden = false; $("b-creer").hidden = false;
+    $("ecran-code").hidden = true; $("ecran-agenda").hidden = false; $("b-auj").hidden = false; $("b-creer").hidden = false; $("b-param").hidden = false;
     $("t-qui").textContent = SESSION.id === "admin" ? "Connecté : administrateur commun (console)" : SESSION.nom ? "Connecté : " + SESSION.nom : "";
   }
   const garderSession = j => ecrire("pav-agenda-session", JSON.stringify({ code: CODE, id: j.id, nom: j.nom || "", groupes: j.groupes || [], admin: !!j.admin }));
@@ -704,27 +704,31 @@
   }
 
   /* ── Menu : étiquettes, export, déconnexion ───────────────────────────── */
-  function menu() {
-    const f = fenetre(`<h2>Agenda ${esc((CONF.commune && CONF.commune.nom) || "")}</h2><p class="sous">${esc(SESSION && SESSION.nom ? "Connecté : " + SESSION.nom : "")}</p>`
-      + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="etq">Gérer les étiquettes</button>`
-      + `<button type="button" class="btn" data-m="salles">${SESSION && SESSION.admin ? "Gérer les salles" : "Salles de la commune"}</button>`
-      + (SESSION && SESSION.admin ? `<button type="button" class="btn" data-m="drive">📁 Dossier Drive des pièces jointes</button>` : "")
-      + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
-      + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
-      + `<button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
-      + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-agenda-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
-      + `<button type="button" class="btn" data-m="installer">Installer l'agenda sur ce téléphone ou cet ordinateur</button>`
-      + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
+  /* ── En haut à droite, comme dans Salles : ⚙️ Paramètres (étiquettes, salles, abonnement, Drive) et 👤 Mon compte ── */
+  function menu(type) {
+    const param = type === "param";
+    const f = fenetre(`<h2>${param ? "Paramètres" : "Mon compte"}</h2><p class="sous">${esc(param ? "Agenda " + ((CONF.commune && CONF.commune.nom) || "") : SESSION && SESSION.nom ? "Connecté : " + SESSION.nom : "")}</p>`
+      + `<div class="actions" style="flex-direction:column">`
+      + (param ? `<button type="button" class="btn" data-m="etq">Gérer les étiquettes</button>`
+        + `<button type="button" class="btn" data-m="salles">${SESSION && SESSION.admin ? "Gérer les salles" : "Salles de la commune"}</button>`
+        + (SESSION && SESSION.admin ? `<button type="button" class="btn" data-m="drive">📁 Dossier Drive des pièces jointes</button>` : "")
+        + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
+        + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
+      : `<button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
+        + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-agenda-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
+        + `<button type="button" class="btn" data-m="installer">Installer l'agenda sur ce téléphone ou cet ordinateur</button>`
+        + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`)
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
-      + `<p class="par-detail" style="text-align:center">Version ${esc(VERSION || "—")} · <a href="#" data-m="verif" style="color:inherit">vérifier les mises à jour</a></p>`);
+      + (param ? "" : `<p class="par-detail" style="text-align:center">Version ${esc(VERSION || "—")} · <a href="#" data-m="verif" style="color:inherit">vérifier les mises à jour</a></p>`));
     const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
+    const sur = (m, fn) => { const b = box.querySelector('[data-m="' + m + '"]'); if (b) b.onclick = fn; };
     box.querySelector('[data-m="fermer"]').onclick = f.fermer;
     box.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => {
       const t = b.dataset.theme; ecrire("pav-agenda-theme", t);
       if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
       box.querySelectorAll("[data-theme]").forEach(x => x.classList.toggle("on", x === b));
     });
-    box.querySelector('[data-m="verif"]').onclick = async ev => {
+    sur("verif", async ev => {
       ev.preventDefault(); dire("Vérification…");
       const v = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => j && j.version).catch(() => null);
       if (!v) return dire("Vérification impossible pour le moment.", "err");
@@ -732,23 +736,23 @@
       dire("Nouvelle version : mise à jour…");
       await Promise.all(["index.html", "agenda.js", "mock.js"].map(x => fetch(x, { cache: "reload" }).catch(() => null)));
       location.replace(location.pathname + "?maj=" + Date.now() + location.hash);
-    };
-    box.querySelector('[data-m="etq"]').onclick = () => { f.fermer(); etiquettes(); };
-    box.querySelector('[data-m="salles"]').onclick = () => { f.fermer(); sallesCommune(); };
-    const bd = box.querySelector('[data-m="drive"]'); if (bd) bd.onclick = () => { f.fermer(); dossierDrive(); };
-    box.querySelector('[data-m="ics"]').onclick = () => { telechargerIcs(); };
-    box.querySelector('[data-m="moncode"]').onclick = () => { f.fermer(); monCode(); };
-    box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
-    box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-agenda-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisis un code d'accès pour revenir."); };
-    box.querySelector('[data-m="abo"]').onclick = async () => {
+    });
+    sur("etq", () => { f.fermer(); etiquettes(); });
+    sur("salles", () => { f.fermer(); sallesCommune(); });
+    sur("drive", () => { f.fermer(); dossierDrive(); });
+    sur("ics", () => { telechargerIcs(); });
+    sur("moncode", () => { f.fermer(); monCode(); });
+    sur("installer", () => { f.fermer(); INSTALL.ouvrir(true); });
+    sur("sortir", () => { ecrire("pav-agenda-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisis un code d'accès pour revenir."); });
+    sur("abo", async () => {
       /* Code administrateur commun (bouton « Agenda 🔑 » de la console) : il n'appartient à personne, donc pas d'abonnement. */
-      if (SESSION && SESSION.id === "admin") return dire("Tu es connecté avec le code administrateur commun (bouton « Agenda 🔑 » de la console). L'abonnement est propre à chaque personne : connecte-toi avec ton code agent (menu ☰ → « Mon code d'accès et mon QR code » → Changer de code), puis recommence.", "err");
+      if (SESSION && SESSION.id === "admin") return dire("Tu es connecté avec le code administrateur commun (bouton « Agenda 🔑 » de la console). L'abonnement est propre à chaque personne : connecte-toi avec ton code agent (icône 👤 Mon compte → « Mon code d'accès et mon QR code » → Changer de code), puis recommence.", "err");
       dire("Création du lien…");
       try {
         const j = await api("ics-lien");
         f.fermer(); abonnement(j.url);
       } catch (er) { dire(er.message, "err"); }
-    };
+    });
   }
   /* Abonnement : le lien personnel, un bouton Copier, et pour chaque agenda la façon la plus simple de l'ajouter
      (liens directs quand l'agenda en propose, sinon les étapes). L'appli Google Agenda du téléphone ne sait pas
@@ -1005,7 +1009,8 @@
   $("b-prec").onclick = () => bouger(-1);
   $("b-suiv").onclick = () => bouger(1);
   $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };
-  $("b-menu").onclick = () => { if (SESSION) menu(); };
+  $("b-menu").onclick = () => { if (SESSION) menu("compte"); };
+  $("b-param").onclick = () => { if (SESSION) menu("param"); };
   $("b-creer").onclick = () => formulaire(null, VUE === "jour" ? iso(REF) : null);
   document.querySelectorAll(".vues button").forEach(b => b.onclick = () => { VUE = b.dataset.vue; ecrire("agenda-vue", VUE); charger(false); });
   $("filtres").addEventListener("click", ev => {
