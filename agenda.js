@@ -26,6 +26,7 @@
      ici on évite seulement de proposer ce qui serait refusé. */
   const peutEtiquettes = () => P("etiquettes_creation") !== "admin" || !!(SESSION && SESSION.admin);
   let REF = new Date(); REF.setHours(12, 0, 0, 0);
+  let VOIR = null;   // événement à ouvrir dès l'entrée (lien « #voir=… »)
   let FILTRE = new Set(); // étiquettes masquées
   let CHARGE = { du: "", au: "" };
 
@@ -215,9 +216,11 @@
   function lireCodeAdresse() {
     try {
       const u = new URL(location.href), h = new URLSearchParams(u.hash.replace(/^#/, ""));
+      // « #voir=ev:ID:AAAA-MM-JJ » : ouvrir directement un événement (lien de la console, RGPD).
+      const v = h.get("voir"); if (v) { const [t, id, date] = v.split(":"); VOIR = { t, id, date }; h.delete("voir"); }
       const c = h.get("code") || u.searchParams.get("code");
-      if (!c) return;
-      ecrire("pav-agenda-code", c.trim().toUpperCase());
+      if (c) ecrire("pav-agenda-code", c.trim().toUpperCase());
+      if (!c && !v) return;
       u.searchParams.delete("code"); h.delete("code");
       const reste = h.toString();
       history.replaceState(null, "", u.pathname + u.search + (reste ? "#" + reste : ""));
@@ -267,17 +270,28 @@
         ecrire("pav-agenda-code", null); ecrire("pav-agenda-session", null); CODE = ""; SESSION = null;
         ecranCode(); $("code-msg").textContent = s.reason.message; $("code-msg").className = "msg err"; return;
       } else if (s.reason && s.reason.reseau) { HORS_LIGNE = true; marquerReseau(); }
-      ATTENTE.demarrer(); return;
+      ATTENTE.demarrer(); ouvrirVoir(); return;
     }
     try {
       const j = await api("session");
       garderSession(j); ouvrirSession(j);
       CHARGE = { du: "", au: "" };
-      await charger(true); ATTENTE.demarrer();
+      await charger(true); ATTENTE.demarrer(); ouvrirVoir();
     } catch (e) {
       if (e.refus) { ecrire("pav-agenda-code", null); CODE = ""; }
       ecranCode(); $("code-msg").textContent = e.message; $("code-msg").className = "msg err";
     }
+  }
+
+  /* Lien direct (console) : l'agenda s'ouvre sur le jour de l'événement, puis l'événement lui-même. */
+  async function ouvrirVoir() {
+    const v = VOIR; VOIR = null; if (!v || !SESSION || v.t !== "ev") return;
+    try {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v.date || "")) { REF = versDate(v.date); REF.setHours(12, 0, 0, 0); VUE = "jour"; await charger(true); }
+      const b = [...document.querySelectorAll("#vue [data-occ]")].find(x => { const o = trouverOcc(x.dataset.occ); return o && o.e && o.e.id === v.id; });
+      if (b) { const o = trouverOcc(b.dataset.occ); if (o) return detail(o); }
+      toast("Événement introuvable ce jour-là (supprimé, ou privé ?).");
+    } catch (e) { toast(e.message); }
   }
 
   /* ── Chargement ────────────────────────────────────────────────────────── */
@@ -1035,7 +1049,7 @@
   });
   $("code-ok").onclick = () => entrer($("code-in").value);
   $("code-in").addEventListener("keydown", e => { if (e.key === "Enter") entrer($("code-in").value); });
-  addEventListener("hashchange", () => { const avant = lire("pav-agenda-code"); lireCodeAdresse(); const ap = lire("pav-agenda-code"); if (ap && ap !== avant) entrer(ap); });
+  addEventListener("hashchange", () => { const avant = lire("pav-agenda-code"); lireCodeAdresse(); const ap = lire("pav-agenda-code"); if (ap && ap !== avant) entrer(ap); else if (VOIR && SESSION) ouvrirVoir(); });
   /* Retour sur l'onglet : les autres utilisateurs ont peut-être ajouté des événements. */
   document.addEventListener("visibilitychange", () => { if (!document.hidden && SESSION) charger(true); });
 
