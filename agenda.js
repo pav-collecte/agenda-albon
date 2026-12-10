@@ -1028,6 +1028,53 @@
     else return;
     charger(false);
   }
+  /* ── Mini-calendrier du mois (titre de la période), même geste que l'appli Salles :
+     ‹ › change de mois et le planning suit tout de suite ; un jour y mène ; le nom du mois ouvre la vue mois. ── */
+  let MOIS = null;
+  function miniCal() {
+    const m = $("mcal"), a = MOIS.getFullYear(), mo = MOIS.getMonth(), aujI = AUJ(), sel = iso(REF);
+    const debut = lundi(new Date(a, mo, 1, 12)), lun = iso(lundi(REF)), dim = iso(ajJ(lundi(REF), 6));
+    const occ = new Set(parJour(visibles(iso(debut), iso(ajJ(debut, 41)))).keys());
+    let h = `<div class="mcal-t"><button type="button" data-mm="-1" aria-label="Mois précédent">‹</button><button type="button" class="mcal-m" data-mvue="1" title="Voir tout le mois dans l'agenda">${esc(maj(fr(new Date(a, mo, 1, 12), { month: "long", year: "numeric" })))}</button><button type="button" data-mm="1" aria-label="Mois suivant">›</button></div><div class="mcal-g">`
+      + ["L", "M", "M", "J", "V", "S", "D"].map(j => `<span class="js">${j}</span>`).join("");
+    for (let i = 0; i < 42; i++) {
+      const d = ajJ(debut, i), di = iso(d);
+      if (i === 35 && d.getMonth() !== mo) break;
+      const cl = [d.getMonth() !== mo ? "hors" : "", di === aujI ? "auj" : "", VUE === "jour" ? (di === sel ? "sel" : "") : VUE === "semaine" ? (di >= lun && di <= dim ? "sem" : "") : "", occ.has(di) ? "occ" : ""].filter(Boolean).join(" ");
+      h += `<button type="button" class="${cl}" data-md="${di}" aria-label="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))}">${d.getDate()}</button>`;
+    }
+    m.innerHTML = h + `</div><div class="mcal-p"><button type="button" data-md="${aujI}">Aujourd'hui</button></div><p class="mcal-aide">‹ › change de mois · touche un jour pour y aller · touche le mois pour le voir en entier</p>`;
+  }
+  function ouvrirMini(ouvrir) {
+    const m = $("mcal"), b = $("b-periode");
+    if (ouvrir === undefined) ouvrir = m.hidden;
+    m.hidden = !ouvrir; b.setAttribute("aria-expanded", String(ouvrir));
+    if (ouvrir) {
+      const r = VUE === "liste" ? new Date() : REF;
+      MOIS = new Date(r.getFullYear(), r.getMonth(), 1, 12); miniCal();
+      const nav = b.parentNode, x = Math.min(b.offsetLeft, Math.max(14, nav.clientWidth - m.offsetWidth - 14));
+      m.style.left = x + "px"; m.style.top = (b.offsetTop + b.offsetHeight) + "px";
+    }
+  }
+  $("b-periode").onclick = ev => { ev.stopPropagation(); ouvrirMini(); };
+  $("mcal").addEventListener("click", ev => {
+    ev.stopPropagation();
+    const mm = ev.target.closest("[data-mm]"), md = ev.target.closest("[data-md]");
+    if (mm) {
+      MOIS = new Date(MOIS.getFullYear(), MOIS.getMonth() + Number(mm.dataset.mm), 1, 12);
+      if (VUE === "liste") { VUE = "mois"; ecrire("agenda-vue", VUE); }   // « À venir » n'a pas de mois : on montre le mois choisi
+      const dernier = new Date(MOIS.getFullYear(), MOIS.getMonth() + 1, 0).getDate();
+      REF = VUE === "mois" ? new Date(MOIS) : new Date(MOIS.getFullYear(), MOIS.getMonth(), Math.min(REF.getDate(), dernier), 12);
+      miniCal();
+      Promise.resolve(charger(false)).then(() => { if (!$("mcal").hidden) miniCal(); });
+      return;
+    }
+    if (ev.target.closest("[data-mvue]")) { VUE = "mois"; ecrire("agenda-vue", VUE); REF = new Date(MOIS); ouvrirMini(false); charger(false); return; }
+    if (md) { REF = versDate(md.dataset.md); REF.setHours(12, 0, 0, 0); if (VUE === "liste") { VUE = "jour"; ecrire("agenda-vue", VUE); } ouvrirMini(false); charger(false); }
+  });
+  document.addEventListener("click", ev => { if (!$("mcal").hidden && !ev.target.closest("#mcal")) ouvrirMini(false); });
+  document.addEventListener("keydown", ev => { if (ev.key === "Escape" && !$("mcal").hidden) ouvrirMini(false); });
+
   $("b-prec").onclick = () => bouger(-1);
   $("b-suiv").onclick = () => bouger(1);
   $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };

@@ -2,7 +2,7 @@
    Réseau d'abord, mais pas plus de 3 s : au-delà (réseau faible ou coupé), la copie gardée sur
    l'appareil répond aussitôt. Les appels au serveur (n8n, autre origine) ne passent pas ici :
    l'agenda met lui-même ses enregistrements en attente. */
-const CACHE = "agenda-v3";
+const CACHE = "agenda-v4";
 const BASE = ["./", "./index.html", "./config.json", "./version.json", "./agenda.js", "./mock.js", "./avis.js", "./qr.js", "./menage.js",
   "./icon-192.png", "./icon-512.png", "./favicon.png", "./apple-touch-icon.png", "./manifest.webmanifest"];
 self.addEventListener("install", e => {
