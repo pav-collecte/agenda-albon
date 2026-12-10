@@ -301,6 +301,12 @@
     if (VUE === "jour") { const d = new Date(REF); d.setHours(0, 0, 0, 0); return [d, d]; }
     const d = new Date(); d.setHours(0, 0, 0, 0); return [d, ajJ(d, 59)];
   }
+  /* 🧹 Ménage des essais (administrateurs) : écran commun avec l'appli Salles, chargé à la demande (menage.js) */
+  function ouvrirMenage() {
+    const go = () => window.PavMenage.ouvrir({ type: "agenda", api, esc, ouvrirFen: () => { const f = fenetre(""); return { f, box: f.querySelector(".fen") }; }, apres: () => charger(true) });
+    if (window.PavMenage) return go();
+    const sc = document.createElement("script"); sc.src = "menage.js?v=" + encodeURIComponent(Date.now()); sc.onload = go; document.body.appendChild(sc);
+  }
   async function charger(force) {
     const [a, b] = plage(), auj = new Date();
     let du = iso(ajJ(a, -31)), au = iso(ajJ(b, 31));
@@ -726,6 +732,7 @@
       + (param ? `<button type="button" class="btn" data-m="etq">Gérer les étiquettes</button>`
         + `<button type="button" class="btn" data-m="salles">${SESSION && SESSION.admin ? "Gérer les salles" : "Salles de la commune"}</button>`
         + (SESSION && SESSION.admin ? `<button type="button" class="btn" data-m="drive">📁 Dossier Drive des pièces jointes</button>` : "")
+        + (SESSION && SESSION.admin ? `<button type="button" class="btn" data-m="menage" title="Supprimer les événements créés pour essayer l'agenda, avec leurs pièces jointes (réservé aux administrateurs)">🧹 Ménage des essais</button>` : "")
         + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
         + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
       : `<button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
@@ -754,6 +761,7 @@
     sur("etq", () => { f.fermer(); etiquettes(); });
     sur("salles", () => { f.fermer(); sallesCommune(); });
     sur("drive", () => { f.fermer(); dossierDrive(); });
+    sur("menage", () => { f.fermer(); ouvrirMenage(); });
     sur("ics", () => { telechargerIcs(); });
     sur("moncode", () => { f.fermer(); monCode(); });
     sur("installer", () => { f.fermer(); INSTALL.ouvrir(true); });
