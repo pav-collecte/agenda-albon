@@ -543,9 +543,15 @@
         const local = async () => { await ATTENTE.supprimer(args); garderDonnees(); f.fermer(); rendre(); toast("Supprimé sur l'appareil : envoi dès que le réseau revient."); };
         try {
           if (HORS_LIGNE || String(e.id).startsWith("att-")) return await local();
-          await api("supprimer", args);
-          if (b.dataset.s === "une") e.exceptions = [e.exceptions, iso(o.debut)].filter(Boolean).join(",");
-          else e.supprime = "oui";
+          /* La liste a pu être rechargée pendant que la fiche était ouverte (relecture en arrière-plan) : on marque l'événement
+             dans la liste actuelle, retrouvé par son numéro, et pas seulement dans la copie affichée (20/12 : il restait visible). */
+          const marquer = () => [e].concat(DATA.evenements.filter(x => x.id === e.id && x !== e)).forEach(x => {
+            if (b.dataset.s === "une") { if (!String(x.exceptions || "").split(",").includes(iso(o.debut))) x.exceptions = [x.exceptions, iso(o.debut)].filter(Boolean).join(","); }
+            else x.supprime = "oui";
+          });
+          try { await api("supprimer", args); }
+          catch (er) { if (er.reseau || !/introuvable/i.test(er.message || "")) throw er; }   // déjà supprimé ailleurs : on le retire de l'écran
+          marquer();
           garderDonnees(); f.fermer(); rendre(); toast("Supprimé.");
         } catch (er) { if (er.reseau) { HORS_LIGNE = true; marquerReseau(); return local(); } dire(er.message, "err"); act.querySelectorAll("button").forEach(x => x.disabled = false); }
       });
