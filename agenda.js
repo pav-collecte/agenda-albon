@@ -123,8 +123,22 @@
     const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
     if (r.status === 401 || r.status === 403) { const e = new Error((j && j.motif) || "Code refusé pour l'agenda."); e.refus = true; throw e; }
     if (!r.ok || !j) throw new Error(r.status >= 500 ? "Le serveur a rencontré une erreur : réessaie plus tard." : "Réponse inattendue du serveur (" + r.status + ").");
-    if (!j.ok) throw new Error(j.motif || "Refusé.");
+    if (!j.ok) { if (j.urgence && !DATA.urgence) { DATA.urgence = true; bandeauSecours(); } const e = new Error(j.motif || "Refusé."); e.urgence = !!j.urgence; throw e; }
     return j;
+  }
+  /* 🛡️ Secours (24/12, comme l'appli Salles) : bandeau du mode urgence ou de la copie hors ligne ; copie complète de l'agenda
+     gardée sur l'appareil des administrateurs (rafraîchie au plus toutes les heures), effacée à la déconnexion. */
+  function bandeauSecours(horsLigneDu) {
+    let b = document.getElementById("secours-bandeau");
+    const t = DATA && DATA.urgence ? "🚨 Mode urgence : l'agenda est en lecture seule (décidé par la mairie)." : HORS_LIGNE && horsLigneDu ? "📴 Hors ligne : agenda complet du " + fr(new Date(horsLigneDu), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " (copie de secours)." : "";
+    if (!t) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement("div"); b.id = "secours-bandeau"; b.setAttribute("role", "status"); document.body.prepend(b); }
+    b.className = DATA && DATA.urgence ? "urg" : "hl"; b.textContent = t;
+  }
+  function copieSecours() {
+    if (!SESSION || !SESSION.admin) return;
+    const g = gardee("pav-agenda-secours"); if (g && Date.now() - Date.parse(g.quand) < 3600e3) return;
+    api("lister", { du: "2000-01-01", au: "2100-12-31" }).then(j => { try { ecrire("pav-agenda-secours", JSON.stringify({ code: CODE, quand: new Date().toISOString(), data: { evenements: j.evenements || [], etiquettes: j.etiquettes || [], groupes: j.groupes || [], utilisateurs: j.utilisateurs || [], salles: j.salles || [] } })); } catch {} }).catch(() => {});
   }
 
   /* ── Hors ligne : événements créés, modifiés ou supprimés sans réseau, gardés sur l'appareil (IndexedDB)
@@ -307,6 +321,51 @@
     if (window.PavMenage) return go();
     const sc = document.createElement("script"); sc.src = "menage.js?v=" + encodeURIComponent(Date.now()); sc.onload = go; document.body.appendChild(sc);
   }
+  async function fenetreSecours() {
+    const f = fenetre(""), box = f.querySelector(".fen"), cc = !!(SESSION && (SESSION.codeCommun || SESSION.id === "admin"));
+    let L = null, msg = "", cl = "", conf = "";
+    const quand = t => fr(new Date(t), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const dessiner = () => {
+      const urg = !!DATA.urgence, sc = gardee("pav-agenda-secours");
+      box.innerHTML = `<h2>🛡️ Secours de l'agenda</h2><p class="sous">Si l'agenda est piraté ou en panne : couper vite, consulter la copie, réparer.</p>`
+        + `<div class="explic${urg ? " sec-urg" : ""}"><b>🚨 Mode urgence : ${urg ? "ACTIVÉ" : "désactivé"}</b><p class="petit">${urg ? "L'agenda est en lecture seule pour tout le monde." : "Met l'agenda en lecture seule pour tout le monde, le temps de comprendre ce qui se passe."}${cc ? "" : " Seul le code administrateur peut le lever."}</p>`
+        + (urg ? (cc ? `<button type="button" class="btn${conf === "lever" ? " dang" : ""}" data-a="lever">${conf === "lever" ? "Confirmer : lever le mode urgence" : "✅ Lever le mode urgence"}</button>` : "")
+          : `<button type="button" class="btn dang" data-a="urg">${conf === "urg" ? "Confirmer : tout passer en lecture seule" : "🚨 Activer le mode urgence"}</button>`) + `</div>`
+        + `<div class="explic"><b>📴 Copie sur cet appareil</b><p class="petit">L'agenda complet est gardé sur cet appareil (administrateurs) et s'affiche si le serveur ne répond plus. Effacé quand on se déconnecte.</p><p class="petit">${sc ? "Copie du " + quand(sc.quand) + " : " + (sc.data.evenements || []).length + " événements." : "Pas encore de copie (elle se fait à l'ouverture de l'agenda)."}</p></div>`
+        + `<p class="petit" style="margin:14px 0 4px"><b>💾 Sauvegardes de nuit</b> (Drive « PAV Agenda — … », 30 dernières)</p>`
+        + (L ? (L.sauvegardes.length ? L.sauvegardes.map((x, i) => `<div class="sec-l"><span>${quand(x.le)}<small>${x.nb ? x.nb.evenements + " événements" : ""}</small></span>${cc ? `<button type="button" class="btn" data-rest="${i}">${conf === "r" + i ? "Confirmer la restauration" : "↩️ Restaurer"}</button>` : ""}</div>`).join("") : `<p class="petit">Aucune sauvegarde encore : la première se fait cette nuit (ou maintenant).</p>`) : `<p class="petit">⏳ Chargement…</p>`)
+        + `<div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-a="sauver">💾 Sauvegarder maintenant</button></div>`
+        + `<p class="petit" style="margin:14px 0 4px"><b>🖨️ Agenda papier</b> — chaque lundi, les 6 prochains mois en PDF, envoyés à l'adresse ci-dessous (copie sur le Drive)</p>`
+        + `<label class="champ"><span>Adresse qui reçoit l'agenda papier</span><input type="email" id="sec-email" value="${esc((L && L.email) || "")}" placeholder="mairie@…"></label>`
+        + (L ? L.papiers.slice(0, 4).map((x, i) => `<div class="sec-l"><span>${quand(x.le)}</span><button type="button" class="btn" data-pap="${i}">📄 voir</button></div>`).join("") : "")
+        + `<div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-a="papier">🖨️ Éditer et envoyer maintenant</button></div>`
+        + (cc ? "" : `<p class="petit">↩️ Restaurer une sauvegarde : réservé au code administrateur.</p>`)
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg}</div><div class="actions"><button type="button" class="btn" data-a="x">Fermer</button></div>`;
+      const qa = s => box.querySelector(s);
+      qa('[data-a="x"]').onclick = f.fermer;
+      const etat = async on => { try { await api("urgence", { actif: on }); DATA.urgence = on; conf = ""; bandeauSecours(); msg = on ? "🚨 Mode urgence activé : lecture seule pour tous." : "✅ Mode urgence levé."; cl = "bon"; } catch (e) { msg = esc(e.message); cl = "err"; } dessiner(); };
+      const bu = qa('[data-a="urg"]'); if (bu) bu.onclick = () => conf === "urg" ? etat(true) : (conf = "urg", dessiner());
+      const bl = qa('[data-a="lever"]'); if (bl) bl.onclick = () => conf === "lever" ? etat(false) : (conf = "lever", dessiner());
+      const sauver = async () => { const j = await api("secours-nuit", {}); const p = j.pj || {}; await api("secours-noter", { sorte: "sauvegarde", drive: p.drive || "", sha: p.sha || "", nom: p.nom }); };
+      qa('[data-a="sauver"]').onclick = async () => { msg = "⏳ Sauvegarde…"; cl = ""; dessiner(); try { await sauver(); L = await api("secours-liste", {}); msg = "✅ Sauvegarde faite sur le Drive."; cl = "bon"; } catch (e) { msg = esc(e.message); cl = "err"; } dessiner(); };
+      qa('[data-a="papier"]').onclick = async () => { const em = qa("#sec-email").value.trim(); msg = "⏳ Agenda papier en préparation…"; cl = ""; dessiner();
+        try { if (em !== ((L && L.email) || "")) await api("secours-email", { email: em });
+          const j = await api("secours-papier", {}), p = j.pj || {}; const n = await api("secours-noter", { sorte: "papier", drive: p.drive || "", sha: p.sha || "", nom: p.nom });
+          let env = ""; if (n.envoyer && p.drive) { const e = await api("secours-envoyer", { drive: p.drive }); env = e.envoye; }
+          L = await api("secours-liste", {}); msg = "✅ Agenda papier de " + j.nb + " événement" + (j.nb > 1 ? "s" : "") + " rangé sur le Drive" + (env ? " et envoyé à " + esc(env) : " (pas d'e-mail : indiquez l'adresse)") + "."; cl = "bon"; } catch (e) { msg = esc(e.message); cl = "err"; } dessiner(); };
+      const lireFichier = async x => { const j = await api("secours-lire", x.drive ? { drive: x.drive } : { sha: x.sha }); return Uint8Array.from(atob(j.contenu64), c => c.charCodeAt(0)); };
+      box.querySelectorAll("[data-pap]").forEach(b => b.onclick = async () => { try { const oct = await lireFichier(L.papiers[+b.dataset.pap]); window.open(URL.createObjectURL(new Blob([oct], { type: "application/pdf" })), "_blank"); } catch (e) { toast(e.message); } });
+      box.querySelectorAll("[data-rest]").forEach(b => b.onclick = async () => { const i = +b.dataset.rest, x = L.sauvegardes[i];
+        if (conf !== "r" + i) { conf = "r" + i; msg = "Restaurer remet les événements, étiquettes, groupes et salles tels qu'ils étaient le " + quand(x.le) + ". L'état actuel est d'abord sauvegardé. Touchez de nouveau pour confirmer."; cl = "err"; return dessiner(); }
+        msg = "⏳ Restauration…"; cl = ""; dessiner();
+        try { const cliche = JSON.parse(new TextDecoder().decode(await lireFichier(x))); await sauver(); const r = await api("secours-restaurer", { cliche });
+          msg = "✅ Restauré au " + quand(x.le) + " : " + ((r.bilan || {}).Agenda_Evenements || 0) + " événements. Rechargement…"; cl = "bon"; conf = ""; dessiner(); setTimeout(() => location.reload(), 2500);
+        } catch (e) { conf = ""; msg = esc(e.message); cl = "err"; dessiner(); } });
+    };
+    dessiner();
+    try { L = await api("secours-liste", {}); if (typeof L.urgence === "boolean") { DATA.urgence = L.urgence; bandeauSecours(); } } catch (e) { msg = esc(e.message); cl = "err"; }
+    dessiner();
+  }
   async function charger(force) {
     const [a, b] = plage(), auj = new Date();
     let du = iso(ajJ(a, -31)), au = iso(ajJ(b, 31));
@@ -316,8 +375,9 @@
     if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
     try {
       const j = await api("lister", { du, au });
-      DATA = { evenements: j.evenements || [], etiquettes: j.etiquettes || [], groupes: j.groupes || [], utilisateurs: j.utilisateurs || [], salles: j.salles || [] };
-      CHARGE = { du, au }; garderDonnees();
+      DATA = { evenements: j.evenements || [], etiquettes: j.etiquettes || [], groupes: j.groupes || [], utilisateurs: j.utilisateurs || [], salles: j.salles || [], urgence: !!j.urgence };
+      if (SESSION) SESSION.codeCommun = !!j.codeCommun;
+      CHARGE = { du, au }; garderDonnees(); bandeauSecours(); setTimeout(copieSecours, 1500);
       if (HORS_LIGNE) { HORS_LIGNE = false; marquerReseau(); if (ATTENTE.enAttente()) setTimeout(() => ATTENTE.synchroniser(true), 0); }
       await ATTENTE.appliquer();   // ce qui attend l'envoi reste visible
       rendre();
@@ -325,8 +385,9 @@
       if (e.refus) return ecranCode(e.message);
       if (e.reseau) {   // sans réseau : on garde l'affichage (dernières données de l'appareil), sans message à chaque essai
         const avant = HORS_LIGNE; HORS_LIGNE = true; marquerReseau();
-        const g = gardee("pav-agenda-donnees");
-        if (g && !DATA.evenements.length) { DATA = g.data; CHARGE = { du: g.du, au: g.au }; await ATTENTE.appliquer(); rendre(); }
+        const g = gardee("pav-agenda-donnees"), sc = gardee("pav-agenda-secours");
+        if (sc && (!g || sc.quand > g.quand || !DATA.evenements.length)) { DATA = sc.data; CHARGE = { du: "2000-01-01", au: "2100-12-31" }; await ATTENTE.appliquer(); rendre(); bandeauSecours(sc.quand); }
+        else if (g && !DATA.evenements.length) { DATA = g.data; CHARGE = { du: g.du, au: g.au }; await ATTENTE.appliquer(); rendre(); }
         if (!avant) toast("Hors ligne : agenda du " + fr(new Date((g || {}).quand || Date.now()), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + ". Tes modifications partiront au retour du réseau.");
         return;
       }
@@ -738,6 +799,7 @@
       + (param ? `<button type="button" class="btn" data-m="etq">Gérer les étiquettes</button>`
         + `<button type="button" class="btn" data-m="salles">${SESSION && SESSION.admin ? "Gérer les salles" : "Salles de la commune"}</button>`
         + (SESSION && SESSION.admin ? `<button type="button" class="btn" data-m="drive">📁 Dossier Drive des pièces jointes</button>` : "")
+        + (SESSION && SESSION.admin ? `<button type="button" class="btn" data-m="secours">🛡️ Secours : urgence, sauvegardes, agenda papier${DATA.urgence ? " (🚨 urgence ACTIVE)" : ""}</button>` : "")
         + (SESSION && SESSION.admin ? `<button type="button" class="btn" data-m="menage" title="Supprimer les événements créés pour essayer l'agenda, avec leurs pièces jointes (réservé aux administrateurs)">🧹 Ménage des essais</button>` : "")
         + `<button type="button" class="btn" data-m="abo">S'abonner depuis Google Agenda, Outlook ou le téléphone</button>`
         + `<button type="button" class="btn" data-m="ics">Télécharger l'agenda (.ics)</button>`
@@ -768,10 +830,11 @@
     sur("salles", () => { f.fermer(); sallesCommune(); });
     sur("drive", () => { f.fermer(); dossierDrive(); });
     sur("menage", () => { f.fermer(); ouvrirMenage(); });
+    sur("secours", () => { f.fermer(); fenetreSecours(); });
     sur("ics", () => { telechargerIcs(); });
     sur("moncode", () => { f.fermer(); monCode(); });
     sur("installer", () => { f.fermer(); INSTALL.ouvrir(true); });
-    sur("sortir", () => { ecrire("pav-agenda-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisis un code d'accès pour revenir."); });
+    sur("sortir", () => { ecrire("pav-agenda-secours", null); ecrire("pav-agenda-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisis un code d'accès pour revenir."); });
     sur("abo", async () => {
       /* Code administrateur commun (bouton « Agenda 🔑 » de la console) : il n'appartient à personne, donc pas d'abonnement. */
       if (SESSION && SESSION.id === "admin") return dire("Tu es connecté avec le code administrateur commun (bouton « Agenda 🔑 » de la console). L'abonnement est propre à chaque personne : connecte-toi avec ton code agent (icône 👤 Mon compte → « Mon code d'accès et mon QR code » → Changer de code), puis recommence.", "err");

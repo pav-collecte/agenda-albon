@@ -63,7 +63,19 @@
     const D = charger();
     const moi = D.utilisateurs.find(u => u.code === code) || D.utilisateurs[0];
     const visible = e => e.prive === "oui" ? (e.auteur === moi.id || String(e.participants || "").split(",").includes(moi.id)) : String(e.groupes || "").split(",").some(g => ["mairie"].includes(g));
+    const SEC = window.__sec = window.__sec || { urgence: false, sauvegardes: [], papiers: [], fichiers: {}, email: "" };
+    if (SEC.urgence && !["session", "lister", "pj-lire", "urgence", "drive", "menage-lister"].includes(corps.action) && !/^secours-/.test(corps.action)) return { ok: false, urgence: true, motif: "🚨 Mode urgence : l'agenda est en lecture seule pour le moment." };
     switch (corps.action) {
+      case "urgence": SEC.urgence = corps.actif === true; return { ok: true, urgence: SEC.urgence };
+      case "secours-email": SEC.email = corps.email || ""; return { ok: true, email: SEC.email };
+      case "secours-nuit": case "secours-papier": { const id = "drv" + Math.random().toString(36).slice(2, 12) + "xx", pdf = corps.action === "secours-papier";
+        SEC.fichiers[id] = pdf ? btoa("%PDF-1.4\n%%EOF") : btoa(unescape(encodeURIComponent(JSON.stringify({ v: 1, onglets: { Agenda_Evenements: [["id"]].concat(D.evenements.map(e => [e.id])) } }))));
+        return { ok: true, nb: D.evenements.length, pj: { id: "sec", nom: pdf ? "Agenda.pdf" : "Sauvegarde agenda.json", drive: id, sorte: pdf ? "papier" : "sauvegarde" } }; }
+      case "secours-noter": { (corps.sorte === "papier" ? SEC.papiers : SEC.sauvegardes).unshift({ le: new Date().toISOString(), nom: corps.nom, drive: corps.drive, nb: { evenements: D.evenements.length } }); return { ok: true, jeter: [], envoyer: corps.sorte === "papier" ? SEC.email : "" }; }
+      case "secours-envoyer": return { ok: true, envoye: SEC.email };
+      case "secours-liste": return { ok: true, urgence: SEC.urgence, email: SEC.email, sauvegardes: SEC.sauvegardes, papiers: SEC.papiers };
+      case "secours-lire": return { ok: true, contenu64: SEC.fichiers[corps.drive] };
+      case "secours-restaurer": return { ok: true, bilan: { Agenda_Evenements: corps.cliche.onglets.Agenda_Evenements.length - 1 } };
       case "session":
         return { ok: true, id: moi.id, nom: moi.nom, groupes: ["mairie"], admin: moi.agenda === "admin" };
       case "lister": {
@@ -73,7 +85,7 @@
         const ev = D.evenements.filter(e => e.supprime !== "oui" && visible(e) && (
           (e.repetition && e.repetition !== "aucune") ? (e.debut.slice(0, 10) <= au && (!e.repetition_fin || e.repetition_fin >= du))
             : (e.debut.slice(0, 10) <= au && (e.fin || e.debut).slice(0, 10) >= du)));
-        return { ok: true, evenements: JSON.parse(JSON.stringify(ev)), etiquettes: D.etiquettes, groupes: D.groupes, salles: D.salles || [],
+        return { ok: true, urgence: !!(window.__sec || {}).urgence, codeCommun: true, evenements: JSON.parse(JSON.stringify(ev)), etiquettes: D.etiquettes, groupes: D.groupes, salles: D.salles || [],
           utilisateurs: D.utilisateurs.map(u => ({ id: u.id, nom: u.nom, fonction: u.fonction })) };
       }
       case "enregistrer": {
