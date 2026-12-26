@@ -131,6 +131,7 @@
       "L'onglet 💡 te gêne ? Fais-le glisser vers le haut ou le bas, ou vers la droite pour le réduire en petite ampoule."
     ],
     agenda: [
+      "Rendez-vous à la mauvaise date ou reporté ? Ouvre-le puis « 📅 Déplacer » : nouveau jour et nouvelle heure, même durée. L'ancienne date et le motif sont notés dans la description. Pour une série : seulement cette date, ou toute la série.",
       "Touche le titre de la période (📅 ▼) : un mini-calendrier s'ouvre. ‹ › change de mois et le planning suit tout de suite ; touche un jour pour y aller, ou le nom du mois pour le voir en entier.",
       "Administrateur : ⚙️ Paramètres → « 🧹 Ménage des essais » supprime d'un coup les événements créés pour essayer l'agenda, avec leurs pièces jointes (rien n'est coché par défaut).",
       "Ajoute l'agenda à ton Google Agenda ou à Outlook (menu → Abonnement) : les événements de la mairie apparaissent avec les tiens.",

@@ -580,11 +580,12 @@
       + (serie ? `<span class="k" style="font-size:.78rem">Google et le fichier .ics ajoutent toute la série ; Outlook ajoute seulement cette date.</span>` : "") + `</details>`
       + `<p class="par-detail">Créé par ${esc(nomUtil(e.auteur) || "—")}${e.cree_le ? " le " + esc(fr(new Date(e.cree_le), { day: "numeric", month: "long", year: "numeric" })) : ""}${e.modifie_par && (e.modifie_par !== e.auteur || (e.modifie_le && e.modifie_le !== e.cree_le)) ? " · modifié par " + esc(nomUtil(e.modifie_par)) + (e.modifie_le ? " le " + esc(fr(new Date(e.modifie_le), { day: "numeric", month: "long" })) : "") : ""}</p>`
       + `<div class="msg" aria-live="polite"></div>`
-      + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button>${peutSupprimer(e) ? `<button type="button" class="btn dang" data-a="suppr">Supprimer</button>` : ""}<button type="button" class="btn prim" data-a="modif">${serie ? "Modifier la série" : "Modifier"}</button></div></div>`);
+      + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button>${peutSupprimer(e) ? `<button type="button" class="btn dang" data-a="suppr">Supprimer</button>` : ""}<button type="button" class="btn" data-a="depl">📅 Déplacer</button><button type="button" class="btn prim" data-a="modif">${serie ? "Modifier la série" : "Modifier"}</button></div></div>`);
     const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
     box.querySelector('[data-a="fermer"]').onclick = f.fermer;
     box.querySelector('[data-a="ics1"]').onclick = ev => { ev.preventDefault(); fichierIcs([e], String(e.titre || "evenement")); };
     box.querySelector('[data-a="modif"]').onclick = () => { f.fermer(); formulaire(e); };
+    box.querySelector('[data-a="depl"]').onclick = () => { f.fermer(); deplacer(o); };
     box.querySelectorAll("[data-pj]").forEach(b => b.onclick = async () => {
       const p = pjListe(e).find(x => x.id === b.dataset.pj); if (!p) return;
       b.disabled = true; dire("Ouverture de « " + p.nom + " »…");
@@ -616,6 +617,57 @@
           garderDonnees(); f.fermer(); rendre(); toast("Supprimé.");
         } catch (er) { if (er.reseau) { HORS_LIGNE = true; marquerReseau(); return local(); } dire(er.message, "err"); act.querySelectorAll("button").forEach(x => x.disabled = false); }
       });
+    };
+  }
+
+  /* 📅 Déplacer un rendez-vous (26/12, demande de Laurent : erreur de date, report…) : nouveau jour et nouvelle heure, même durée.
+     L'ancienne date et le motif sont notés à la fin de la description (historique visible par tous). Série : seulement cette date
+     (copie à la nouvelle date + date retirée de la série) ou toute la série (décalée d'autant). */
+  function deplacer(o) {
+    const e = o.e, serie = e.repetition && e.repetition !== "aucune", jour = e.journee === "oui";
+    const duree = Math.max(0, o.fin - o.debut), avantTxt = jour ? fr(o.debut, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : fr(o.debut, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + ", " + heure(o.debut) + "–" + heure(o.fin);
+    let quoi = "une";
+    const f = fenetre(`<h2>📅 Déplacer le rendez-vous</h2><p class="sous">${esc(e.titre)} · actuellement ${esc(avantTxt)}</p>`
+      + (serie ? `<div class="choix dep-serie"><button type="button" class="chip on" data-q="une">Seulement le ${esc(fr(o.debut, { day: "numeric", month: "long" }))}</button><button type="button" class="chip" data-q="tout">Toute la série</button></div>` : "")
+      + `<div class="dep-l"><label class="champ"><span>Nouveau jour</span><input type="date" id="d-j" value="${esc(iso(o.debut))}"></label>`
+      + (jour ? "" : `<label class="champ"><span>Nouvelle heure de début</span><input type="time" id="d-h" value="${esc(heure(o.debut))}"></label>`) + `</div>`
+      + `<p class="petit" id="d-apres"></p>`
+      + `<label class="champ"><span>Motif (facultatif, noté dans la description)</span><input type="text" id="d-m" maxlength="120" placeholder="ex. erreur de date, report demandé…"></label>`
+      + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">📅 Déplacer</button></div>`);
+    const box = f.querySelector(".fen"), q = x => box.querySelector(x), dire = (t, c) => { const m = q(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
+    const nouv = () => { const j = q("#d-j").value; if (!j) return null; const h = jour ? "00:00" : (q("#d-h").value || heure(o.debut)); const d = versDate(j + "T" + h); return d ? { d, f: new Date(d.getTime() + duree) } : null; };
+    const apres = () => { const n = nouv(); q("#d-apres").textContent = n ? "➡️ Nouveau créneau : " + (jour ? fr(n.d, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (iso(n.f) !== iso(n.d) ? " au " + fr(n.f, { day: "numeric", month: "long" }) : "") : fr(n.d, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + ", " + heure(n.d) + "–" + heure(n.f)) + (serie && quoi === "tout" ? " (et toute la série décalée d'autant)" : "") : ""; };
+    ["#d-j", "#d-h"].forEach(x => { const el = q(x); if (el) el.addEventListener("input", apres); });
+    box.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { quoi = b.dataset.q; box.querySelectorAll("[data-q]").forEach(x => x.classList.toggle("on", x === b)); apres(); });
+    apres();
+    q('[data-a="x"]').onclick = () => { f.fermer(); detail(o); };
+    q('[data-a="ok"]').onclick = async () => {
+      const n = nouv(); if (!n) return dire("Choisis le nouveau jour.", "err");
+      if (n.d.getTime() === o.debut.getTime()) return dire("C'est le même créneau : choisis un autre jour ou une autre heure.", "err");
+      if (HORS_LIGNE) return dire("Hors ligne : le déplacement se fait au retour du réseau.", "err");
+      const fmt = d => jour ? iso(d) : iso(d) + "T" + heure(d), motif = q("#d-m").value.trim();
+      const note = "📅 Déplacé le " + fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) + (SESSION && SESSION.nom ? " par " + SESSION.nom : "") + " (avant : " + avantTxt + ")" + (motif ? ". Motif : " + motif : "") + ".";
+      const desc = ((e.description || "").trim() + "\n\n" + note).trim().slice(-2000);
+      const base = { id: e.id, titre: e.titre, debut: e.debut, fin: e.fin, journee: e.journee, lieu: e.lieu || "", description: e.description || "", etiquettes: e.etiquettes || "", groupes: e.groupes || "", participants: e.participants || "",
+        repetition: e.repetition || "aucune", repetition_fin: e.repetition_fin || "", exceptions: e.exceptions || "", prive: e.prive || "non", lien: e.lien || "" };
+      const ok = q('[data-a="ok"]'); ok.disabled = true; dire("⏳ Déplacement…");
+      const garder = r => { const i = DATA.evenements.findIndex(x => x.id === r.id); if (i >= 0) DATA.evenements[i] = r; else DATA.evenements.push(r); };
+      try {
+        if (!serie || quoi === "tout") {
+          const dec = n.d - o.debut, s0 = versDate(e.debut), f0 = versDate(e.fin) || s0;
+          const ev = Object.assign({}, base, { debut: fmt(serie ? new Date(s0.getTime() + dec) : n.d), fin: fmt(serie ? new Date(f0.getTime() + dec) : n.f), description: desc,
+            repetition_fin: serie && e.repetition_fin ? iso(new Date(versDate(e.repetition_fin).getTime() + dec)) : base.repetition_fin, exceptions: serie ? "" : base.exceptions });
+          const j = await api("enregistrer", { evenement: ev }); garder(j.evenement || ev);
+        } else {
+          // une seule date d'une série : copie à la nouvelle date (sans répétition), puis cette date retirée de la série
+          const copie = Object.assign({}, base, { id: "", debut: fmt(n.d), fin: fmt(n.f), repetition: "aucune", repetition_fin: "", exceptions: "", description: desc, pj: pjListe(e) });
+          const j = await api("enregistrer", { evenement: copie }); garder(j.evenement || copie);
+          await api("supprimer", { id: e.id, date: iso(o.debut) });
+          DATA.evenements.filter(x => x.id === e.id).forEach(x => { if (!String(x.exceptions || "").split(",").includes(iso(o.debut))) x.exceptions = [x.exceptions, iso(o.debut)].filter(Boolean).join(","); });
+        }
+        garderDonnees(); f.fermer(); REF = new Date(n.d); REF.setHours(12); rendre(); toast("Rendez-vous déplacé au " + fr(n.d, { weekday: "long", day: "numeric", month: "long" }) + (jour ? "" : " à " + heure(n.d)) + ".");
+        if (!(CHARGE.du && iso(REF) >= CHARGE.du && iso(REF) <= CHARGE.au)) charger(true);
+      } catch (er) { if (er.reseau) { HORS_LIGNE = true; marquerReseau(); } dire(er.message, "err"); ok.disabled = false; }
     };
   }
 
