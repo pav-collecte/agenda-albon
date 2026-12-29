@@ -4,7 +4,7 @@
     "nom": "Albon"
   },
   "agenda": {
-    "endpoint": "https://n8n.srv1040760.hstgr.cloud/webhook/pav-agenda",
+    "endpoint": "https://serveur.mairie-albon.fr/webhook/pav-agenda",
     "titre": "Agenda — Albon",
     "couleur": "#1f3a2e",
     "couleur_cadre": "#e8b000",
