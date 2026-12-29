@@ -12,7 +12,7 @@
   var VIA_ENCART = /[?&]avis=/.test(location.search) || location.hash === "#avis";
   if (VIA_ENCART) PAGE = "encart";
   var BASE = new URL(".", moi.src).href;
-  var URL_AVIS = "https://n8n.srv1040760.hstgr.cloud/webhook/pav-avis";
+  var URL_AVIS = "https://serveur.mairie-albon.fr/webhook/pav-avis";
   var CLE = "pav-avis-envoye";
   /* data-commune force la commune (ex. « Console ») ; sinon on lit le config.json de la commune. */
   var commune = moi.dataset.commune || "";
@@ -332,7 +332,7 @@
   var AIDE_HIST = [];
   function urlAide() {
     try { var c = JSON.parse(lire("pav-config") || "null"); var e = c && c.depot && c.depot.endpoint; if (e && /pav-photo\/?$/.test(e)) return e.replace(/pav-photo(\/?)$/, "pav-aide$1"); } catch (er) {}
-    return "https://n8n.srv1040760.hstgr.cloud/webhook/pav-aide";
+    return "https://serveur.mairie-albon.fr/webhook/pav-aide";
   }
   function ouvrirAide() {
     var A = AIDE[PAGE] || AIDE.collecte;
